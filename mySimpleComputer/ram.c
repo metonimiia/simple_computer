@@ -1,85 +1,96 @@
 #include "../include/mySimpleComputer.h"
 
-int
-sc_memoryInit (void)
+// Инициализация памяти
+int sc_memoryInit(void)
 {
-  for (int i = 0; i < 128; i++)
+    for (int i = 0; i < 128; i++)
     {
-      memory[i] = 0;
+        memory[i] = 0;
     }
-  return 0;
+    return 0;
 }
 
-int
-sc_memorySet (int address, int value)
-{
-  if (address < 0 || address >= MEMORY_SIZE)
-    {
-      return -1;
-    }
-  memory[address] = value;
-  return 0;
-}
-int
-sc_memoryGet (int address, int *value)
-{
-  if (address < 0 || address >= MEMORY_SIZE || value == NULL)
-    {
-      return -1;
-    }
-  *value = memory[address];
-  return 0;
-}
-int
-sc_memorySave (const char *filename)
-{
-  if (filename == NULL)
-    {
-      return -1;
-    }
 
-  FILE *file = fopen (filename, "wb");
-  if (file == NULL)
-    {
-      return -1;
-    }
+// Запись значения в память
+int sc_memorySet(int address, int value)
+{
+    if (address < 0 || address >= MEMORY_SIZE)
+        return -1;
 
-  size_t written = fwrite (memory, sizeof (int), MEMORY_SIZE, file);
-  fclose (file);
+    // Проверка: значение не должен превышать 15 бит (максимум 0x7FFF)
+    if ((value & ~0x7FFF) != 0 && (value & ~0xBFFF) != 0)  // учитываем знак в 14 бите
+        return -1;
 
-  if (written != MEMORY_SIZE)
-    {
-      return -1;
-    }
-  return 0;
+    memory[address] = value & 0x7FFF; // сохраняем только 15 младших битов
+    return 0;
 }
 
-int
-sc_memoryLoad (const char *filename)
+// Чтение значения из памяти
+int sc_memoryGet(int address, int *value)
 {
-  if (filename == NULL)
-    {
-      return -1;
+    if (address < 0 || address >= MEMORY_SIZE || value == NULL)
+        return -1;
+
+    int raw = memory[address];
+
+    // Проверка знака — если бит 14 установлен, это отрицательное значение
+    if (raw & (1 << 14)) {
+        *value = raw | 0x8000; // устанавливаем знаковый бит (бит 15) для int
+    } else {
+        *value = raw & 0x7FFF; // просто обнуляем старший бит
     }
 
-  FILE *file = fopen (filename, "rb");
-  if (file == NULL)
+    return 0;
+}
+
+
+// Сохранение памяти в файл
+int sc_memorySave(const char *filename)
+{
+    if (filename == NULL)
+        return -1;
+
+    FILE *file = fopen(filename, "wb");
+    if (file == NULL)
+        return -1;
+
+    for (int i = 0; i < MEMORY_SIZE; i++)
     {
-      return -1;
+        int value = memory[i] & 0x7FFF; // Сохраняем только 15 младших битов
+        if (fwrite(&value, sizeof(int), 1, file) != 1)
+        {
+            fclose(file);
+            return -1;
+        }
     }
 
-  int temp_memory[MEMORY_SIZE];
-  size_t read = fread (temp_memory, sizeof (int), MEMORY_SIZE, file);
-  fclose (file);
+    fclose(file);
+    return 0;
+}
 
-  if (read != MEMORY_SIZE)
+// Загрузка памяти из файла
+int sc_memoryLoad(const char *filename)
+{
+    if (filename == NULL)
+        return -1;
+
+    FILE *file = fopen(filename, "rb");
+    if (file == NULL)
+        return -1;
+
+    int temp;
+    for (int i = 0; i < MEMORY_SIZE; i++)
     {
-      return -1;
+        if (fread(&temp, sizeof(int), 1, file) != 1)
+        {
+            fclose(file);
+            return -1;
+        }
+
+        // Сохраняем только 15-битное значение
+        memory[i] = temp & 0x7FFF;
     }
 
-  for (int i = 0; i < MEMORY_SIZE; i++)
-    {
-      memory[i] = temp_memory[i];
-    }
-  return 0;
+    fclose(file);
+    return 0;
 }

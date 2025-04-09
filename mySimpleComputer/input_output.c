@@ -17,32 +17,32 @@ void printMemoryHex() {
 
     // Первая ячейка: красный текст на белом фоне
     printf(RED_TEXT WHITE_BG);
-    if (memory[0] & 0x8000) {
+    if (memory[0] & 0x4000) {  // Проверка бита 14 (знак)
         printf("-");
     } else {
         printf("+");
     }
-    printf("%04X  " RESET_COLORS, memory[0] & 0x7FFF);  // Маска для 16 бит
+    printf("%04X  " RESET_COLORS, memory[0] & 0x3FFF);  // Выводим только 14 бит
 
     // Остальные ячейки: белый текст на черном фоне
     printf(WHITE_TEXT BLACK_BG);
     for (int i = 1; i < MEMORY_SIZE; i++) {
         if (i % 10 == 0) {  // Переход на новую строку каждые 10 ячеек
-            printf("\n\x1b[%d;1H", 2 + i / 10);  // Перемещаем курсор на новую строку
+            printf("\n\x1b[%d;1H", 2 + i / 10);
         }
 
-        // Проверяем знаковый бит (15-й бит)
-        if (memory[i] & 0x8000) {  // Если знаковый бит установлен
-            printf("-");  // Отрицательное число
+        if (memory[i] & 0x4000) {  // Проверка бита 14
+            printf("-");
         } else {
-            printf("+");  // Положительное число
+            printf("+");
         }
 
-        // Выводим значение в формате %04X (16-битное шестнадцатеричное число)
-        printf("%04X  ", memory[i] & 0xFFFF);  // Маска для 16 бит
+        printf("%04X  ", memory[i] & 0x3FFF);  // Обрезаем до 14 бит (без знака)
     }
-    printf(RESET_COLORS "\n");  // Сбрасываем цвета
+
+    printf(RESET_COLORS "\n");
 }
+
 
 // Функция для отображения редактируемой ячейки
 void printEditableCell() {
@@ -83,7 +83,7 @@ void printAccumulator() {
     sc_accumulatorGet(&acc);
 
     mt_gotoXY(3, 75);
-    printf("sc: %+d    hex: %04X \n", acc, acc & 0x7FFF);
+    printf("sc: %04X    hex: %04X \n", acc, acc & 0x7FFF);
     mt_setdefaultcolor();
 }
 
@@ -127,18 +127,32 @@ void printCounters() {
 
 // Функция для отображения панели "Команда"
 void printCommandPanel() {
-    mt_gotoXY(5, 115);  // Позиция для вывода панели "Команда"
+    mt_gotoXY(5, 115);  // Заголовок панели "Команда"
     printf(RED_TEXT BLACK_BG "Команда\n");
     mt_setfgcolor(WHITE);
     mt_setbgcolor(BLACK);
 
-    // Пример команды в формате "+ 00 : 01"
-    mt_gotoXY(6, 115);
-    printf("+ 00 : 01\n");
+    int value;
+    // Читаем значение из первой ячейки памяти (ячейка 0)
+    sc_memoryGet(2, &value);
+
+    int sign, command, operand;
+    // Декодируем команду из значения в ячейке памяти
+    if (sc_commandDecode(value, &sign, &command, &operand) == 0) {
+        // Выводим в нужном формате
+        mt_gotoXY(6, 115);
+        printf("%c %02X : %02X\n", sign ? '-' : '+', command, operand);
+    } else {
+        mt_gotoXY(6, 115);
+        printf("Неверная команда\n");
+    }
 
     mt_setdefaultcolor();
     mt_gotoXY(30, 1);
 }
+
+
+
 
 void in_out(int addresses[5]) {
     printf("\x1b[20;1H");  // Перемещаем курсор на 20 строку, 1 столбец

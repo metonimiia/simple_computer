@@ -3,28 +3,31 @@ int
 sc_commandEncode (int sign, int command, int operand, int *value)
 {
   if (value == NULL || sign < 0 || sign > 1 || command < 0
-      || command > COMMAND_MASK || operand < 0 || operand > OPERAND_MASK)
+      || command > 0x7F || operand < 0 || operand > 0x7F)
     {
       return -1;
     }
 
-  *value = (sign << 7) | (command << 0) | (operand << 8);
+  *value = (sign << 14) | (command << 7) | operand;
   return 0;
 }
 
-int
-sc_commandDecode (int value, int *sign, int *command, int *operand)
+int sc_commandDecode (int value, int *sign, int *command, int *operand)
 {
-  if (sign == NULL || command == NULL || operand == NULL)
-    {
-      return -1;
-    }
+    if (sign == NULL || command == NULL || operand == NULL)
+        return -1;
 
-  *sign = (value & SIGN_MASK) >> 7;
-  *command = (value & COMMAND_MASK);
-  *operand = (value >> 8) & OPERAND_MASK;
-  return 0;
+    // Используем только 15 бит
+    value = value & 0x7FFF;
+
+    *sign = (value >> 14) & 0x1;       // Бит 14
+    *command = (value >> 7) & 0x7F;    // Биты 7–13 (7 бит)
+    *operand = value & 0x7F;           // Биты 0–6 (7 бит)
+
+    return 0;
 }
+
+
 
 int
 sc_commandValidate (int command)

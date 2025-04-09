@@ -6,34 +6,55 @@
 #define MEMORY_MAX_SIZE MEMORY_SIZE
 
 // Функция для заполнения памяти случайными значениями
+#include "../include/mySimpleComputer.h"
+
 void fillMemoryWithRandomValues(int count) {
     srand(time(NULL)); // Инициализация генератора случайных чисел
 
-    for (int i = 0; i < count && i < MEMORY_MAX_SIZE; i++) {
-        int randomValue;
+    for (int i = 0; i < count && i < MEMORY_SIZE; i++) {
+        int value;
 
-        // Заполняем только первые 10 ячеек
-        if (i < 10) {
-            if (i == 0) {
-                randomValue = 1; // Первая ячейка: 
-            } else if (i == 1) {
-                randomValue = -16384; // Вторая ячейка: -16384
-            } else {
-                // Генерация случайного числа от 0 до 32767
-                randomValue = rand() % 32768;
+        if (i == 0) {
+            // +1 → sign = 0, opcode = 0, operand = 1
+            value = (0 << 14) | (0 << 7) | 1;
+        } else if (i == 1) {
+            // -1 → sign = 1, opcode = 0, operand = 1
+            value = (1 << 14) | (0 << 7) | 1;
+        } else if (i < 10) {
+            // Генерация случайных значений с учетом знака, кода операции и операнда
+            int sign = rand() % 2;             // 0 или 1 (для знака)
+            int opcode = rand() % 128;         // 7 бит (код операции)
+            int operand = rand() % 128;        // 7 бит (операнд)
 
-                // Сдвигаем диапазон в отрицательную сторону, вычитая 16384
-                randomValue -= 16384;
-            }
+            // Если знак 1, генерируем отрицательное число
+            value = (sign << 14) | (opcode << 7) | operand;
         } else {
-            // Остальные ячейки заполняем нулями
-            randomValue = 0;
+            value = 0; // Остальная память — нули
         }
 
         // Записываем значение в память
-        sc_memorySet(i, randomValue);
+        sc_memorySet(i, value);
     }
 }
+
+
+// Функция для вывода содержимого памяти с корректным отображением знака
+void printMemory() {
+    for (int i = 0; i < MEMORY_SIZE; i++) {
+        int value;
+        sc_memoryGet(i, &value);
+
+        // Если старший бит установлен, значение отрицательное
+        if (value & 0x8000) {
+            // Переводим число в отрицательное представление
+            printf("Ячейка %d: -%04X\n", i, (value & 0x7FFF)); // Выводим как отрицательное
+        } else {
+            printf("Ячейка %d: +%04X\n", i, value); // Выводим как положительное
+        }
+    }
+}
+
+
 
 int main() {
     // Очищаем экран
