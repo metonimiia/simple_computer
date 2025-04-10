@@ -7,7 +7,17 @@
 #define MEMORY_MAX_SIZE MEMORY_SIZE
 extern int memory[MEMORY_SIZE];
 
+//Рамки
+#define BOXCHAR_REC "a"
+#define BOXCHAR_BR "j"
+#define BOXCHAR_BL "m"
+#define BOXCHAR_TR "k"
+#define BOXCHAR_TL "l"
+#define BOXCHAR_VERT "x"
+#define BOXCHAR_HOR "q"
 
+#define BYTE 8
+#define SIZE 2
 
 int sc_memoryInit (void);
 int sc_memorySet (int address, int value);

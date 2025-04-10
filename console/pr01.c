@@ -26,6 +26,9 @@ fillMemoryWithRandomValues (int count)
 int
 main ()
 {
+  mt_clrscr();         // очистить экран
+  mt_gotoXY(1, 1);     // вернуть курсор в левый верхний угол
+  printf("\e[?25l");
   // a. Инициализация оперативной памяти, аккумулятора, счетчика команд и
   // регистра флагов
   sc_memoryInit ();
