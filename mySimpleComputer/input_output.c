@@ -17,27 +17,20 @@ void printMemoryHex() {
 
     // Первая ячейка: красный текст на белом фоне
     printf(RED_TEXT WHITE_BG);
-    if (memory[0] & 0x4000) {  // Проверка бита 14 (знак)
-        printf("-");
-    } else {
-        printf("+");
-    }
-    printf("%04X  " RESET_COLORS, memory[0] & 0x3FFF);  // Выводим только 14 бит
+    int val = memory[0];
+    char sign = (val & 0x4000) ? '-' : '+';
+    printf("%c%04X  " RESET_COLORS, sign, val & 0x7FFF);  // Показываем все 15 бит (биты 0–14)
 
     // Остальные ячейки: белый текст на черном фоне
     printf(WHITE_TEXT BLACK_BG);
     for (int i = 1; i < MEMORY_SIZE; i++) {
-        if (i % 10 == 0) {  // Переход на новую строку каждые 10 ячеек
+        if (i % 10 == 0) {
             printf("\n\x1b[%d;1H", 2 + i / 10);
         }
 
-        if (memory[i] & 0x4000) {  // Проверка бита 14
-            printf("-");
-        } else {
-            printf("+");
-        }
-
-        printf("%04X  ", memory[i] & 0x3FFF);  // Обрезаем до 14 бит (без знака)
+        val = memory[i];
+        sign = (val & 0x4000) ? '-' : '+';
+        printf("%c%04X  ", sign, val & 0x7FFF);  // Показываем все 15 бит
     }
 
     printf(RESET_COLORS "\n");
@@ -50,27 +43,37 @@ void printEditableCell() {
 
     printf(RED_TEXT WHITE_BG "Редактируемая ячейка (формат)\n");
 
-    // Получаем значение ячейки как 16-битное число со знаком
-    int16_t signed_value = (int16_t)(memory[0] & 0xFFFF);
-    // Полное 16-битное представление
-    uint16_t unsigned_value = memory[0] & 0x7FFF;
+    // Получаем значение ячейки как 15-битное число (14 бит данных + 1 бит знака)
+    uint16_t raw_value = memory[0] & 0x7FFF;  // Без учета бита знака
+    int is_negative = memory[0] & 0x4000;     // Проверяем 14-й бит (знак)
 
-    // Десятичное значение (со знаком)
-    printf(WHITE_TEXT BLACK_BG "dec: %d  | ", signed_value);
+    // Десятичное значение (учитываем знак)
+    int decimal_value;
+    if (is_negative) {
+        // Для отрицательных чисел: инвертируем 14 бит и добавляем 1
+        decimal_value = -((~raw_value & 0x3FFF) + 1);
+    } else {
+        decimal_value = raw_value;
+    }
+    
+    printf(WHITE_TEXT BLACK_BG "dec: %6d  | ", decimal_value);
 
-    // Восьмеричное значение (полное 16-битное представление)
-    printf("oct: %6o  | ", unsigned_value);
+    // Восьмеричное значение (полное 15-битное представление)
+    printf("oct: %6o  | ", memory[0] & 0x7FFF);
 
-    // Шестнадцатеричное значение (полное 16-битное представление)
-    printf("hex: %04X   | ", unsigned_value);
+    // Шестнадцатеричное значение (полное 15-битное представление)
+    printf("hex: %04X   | ", memory[0] & 0x7FFF);
 
-    // Двоичное значение (все 16 бит)
+    // Двоичное значение (15 бит)
     printf("bin: ");
     for (int i = 14; i >= 0; i--) {
-        printf("%d", (unsigned_value >> i) & 1);
+        printf("%d", (memory[0] >> i) & 1);
     }
     printf(RESET_COLORS "\n");
 }
+
+
+
 
 // Функция для отображения аккумулятора
 void printAccumulator() {
@@ -134,7 +137,7 @@ void printCommandPanel() {
 
     int value;
     // Читаем значение из первой ячейки памяти (ячейка 0)
-    sc_memoryGet(2, &value);
+    sc_memoryGet(0, &value);
 
     int sign, command, operand;
     // Декодируем команду из значения в ячейке памяти

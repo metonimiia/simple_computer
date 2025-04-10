@@ -15,45 +15,29 @@ void fillMemoryWithRandomValues(int count) {
         int value;
 
         if (i == 0) {
-            // +1 → sign = 0, opcode = 0, operand = 1
+            // -7F7F: знак = 1, opcode = 0x7F, operand = 0x7F
             value = (0 << 14) | (0 << 7) | 1;
-        } else if (i == 1) {
-            // -1 → sign = 1, opcode = 0, operand = 1
-            value = (1 << 14) | (0 << 7) | 1;
-        } else if (i < 10) {
-            // Генерация случайных значений с учетом знака, кода операции и операнда
-            int sign = rand() % 2;             // 0 или 1 (для знака)
-            int opcode = rand() % 128;         // 7 бит (код операции)
-            int operand = rand() % 128;        // 7 бит (операнд)
-
-            // Если знак 1, генерируем отрицательное число
+        } 
+        else if (i == 1) {
+            // -7F7E: знак = 1, opcode = 0x7F, operand = 0x7E
+            value = (1 << 14) | (0x7F << 7) | 0x7F;
+        }
+        else if (i >= 2 && i <= 9) {
+            // Генерация случайных значений для ячеек 2-9
+            int sign = rand() % 2;       // 0 или 1 (знак)
+            int opcode = rand() % 0x80;  // 0..127 (код операции)
+            int operand = rand() % 0x80; // 0..127 (операнд)
+            
             value = (sign << 14) | (opcode << 7) | operand;
-        } else {
-            value = 0; // Остальная память — нули
+        }
+        else {
+            // Все остальные ячейки (начиная с 10) заполняем нулями
+            value = 0;
         }
 
-        // Записываем значение в память
         sc_memorySet(i, value);
     }
 }
-
-
-// Функция для вывода содержимого памяти с корректным отображением знака
-void printMemory() {
-    for (int i = 0; i < MEMORY_SIZE; i++) {
-        int value;
-        sc_memoryGet(i, &value);
-
-        // Если старший бит установлен, значение отрицательное
-        if (value & 0x8000) {
-            // Переводим число в отрицательное представление
-            printf("Ячейка %d: -%04X\n", i, (value & 0x7FFF)); // Выводим как отрицательное
-        } else {
-            printf("Ячейка %d: +%04X\n", i, value); // Выводим как положительное
-        }
-    }
-}
-
 
 
 int main() {

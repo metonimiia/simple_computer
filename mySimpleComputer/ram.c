@@ -17,13 +17,13 @@ int sc_memorySet(int address, int value)
     if (address < 0 || address >= MEMORY_SIZE)
         return -1;
 
-    // Проверка: значение не должен превышать 15 бит (максимум 0x7FFF)
-    if ((value & ~0x7FFF) != 0 && (value & ~0xBFFF) != 0)  // учитываем знак в 14 бите
+    if ((value & ~0x7FFF) && !(value & 0x4000))  // если установлены биты выше 14 и знак не выставлен — ошибка
         return -1;
 
-    memory[address] = value & 0x7FFF; // сохраняем только 15 младших битов
+    memory[address] = value; // сохраняем значение как есть, включая бит 14
     return 0;
 }
+
 
 // Чтение значения из памяти
 int sc_memoryGet(int address, int *value)
@@ -31,17 +31,10 @@ int sc_memoryGet(int address, int *value)
     if (address < 0 || address >= MEMORY_SIZE || value == NULL)
         return -1;
 
-    int raw = memory[address];
-
-    // Проверка знака — если бит 14 установлен, это отрицательное значение
-    if (raw & (1 << 14)) {
-        *value = raw | 0x8000; // устанавливаем знаковый бит (бит 15) для int
-    } else {
-        *value = raw & 0x7FFF; // просто обнуляем старший бит
-    }
-
+    *value = memory[address];
     return 0;
 }
+
 
 
 // Сохранение памяти в файл
