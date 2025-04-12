@@ -1,6 +1,5 @@
 #include "../include/myTerm.h"
 #include "../include/mySimpleComputer.h"
-#include "../include/bc_chars.h"
 #include <stdio.h>
 #include <stdint.h>
 
@@ -12,10 +11,9 @@
 #define RESET_COLORS "\x1b[0m"
 
 int memory[MEMORY_SIZE];
-
 // Функция для отображения памяти
 void printMemoryHex() {
-    bc_box(1, 1, 72, 16, WHITE, BLACK, "Память", RED, BLACK);
+    bc_box(1, 1, 73, 16, WHITE, BLACK, "Память", RED, BLACK);
     mt_gotoXY(2, 2);
 
     printf(RED_TEXT WHITE_BG);
@@ -39,7 +37,7 @@ void printMemoryHex() {
 
 // Функция для отображения редактируемой ячейки
 void printEditableCell() {
-    bc_box(1, 16, 70, 19, WHITE, BLACK, "Редактируемая ячейка", RED, WHITE);
+    bc_box(1, 16, 73, 19, WHITE, BLACK, "Редактируемая ячейка (формат)", RED, WHITE);
     mt_gotoXY(17, 2);
 
     uint16_t raw_value = memory[0] & 0x7FFF;
@@ -65,7 +63,7 @@ void printEditableCell() {
 
 // Функция для отображения аккумулятора
 void printAccumulator() {
-    bc_box(72, 1, 100, 4, WHITE, BLACK, "Аккумулятор", RED, BLACK);
+    bc_box(73, 1, 100, 4, WHITE, BLACK, "Аккумулятор", RED, BLACK);
     mt_gotoXY(2, 74);
 
     int acc;
@@ -75,10 +73,23 @@ void printAccumulator() {
     printf("sc: %04X    hex: %04X\n", acc, acc & 0x7FFF);
     mt_setdefaultcolor();
 }
+// Функция для отображения счетчика команд
+void printCounters() {
+    bc_box(73, 5, 100, 8, WHITE, BLACK, "Счетчик команд", RED, BLACK);
+    mt_gotoXY(6, 74);
+
+    int ic;
+    sc_icounterGet(&ic);
+
+    printf(WHITE_TEXT BLACK_BG);
+    printf("T:00      IC:%04X\n", ic & 0x7FFF);
+    mt_setdefaultcolor();
+}
+
 
 // Функция для отображения регистра флагов
 void printFlags() {
-    bc_box(102, 1, 130, 4, WHITE, BLACK, "Флаги", RED, BLACK);
+    bc_box(100, 1, 128, 4, WHITE, BLACK, "Флаги", RED, BLACK);
     mt_gotoXY(2, 104);
 
     int p, zero, m = 0, t, e;
@@ -94,22 +105,9 @@ void printFlags() {
     mt_setdefaultcolor();
 }
 
-// Функция для отображения счетчика команд
-void printCounters() {
-    bc_box(72, 5, 100, 8, WHITE, BLACK, "Счетчик команд", RED, BLACK);
-    mt_gotoXY(6, 74);
-
-    int ic;
-    sc_icounterGet(&ic);
-
-    printf(WHITE_TEXT BLACK_BG);
-    printf("T:00      IC:%04X\n", ic & 0x7FFF);
-    mt_setdefaultcolor();
-}
-
 // Функция для отображения панели "Команда"
 void printCommandPanel() {
-    bc_box(102, 5, 130, 8, WHITE, BLACK, "Команда", RED, BLACK);
+    bc_box(100, 5, 128, 8, WHITE, BLACK, "Команда", RED, BLACK);
     mt_gotoXY(6, 104);
 
     int value;
@@ -123,13 +121,18 @@ void printCommandPanel() {
         printf(RED_TEXT BLACK_BG "Неверная команда\n");
     }
     mt_setdefaultcolor();
+    mt_gotoXY(30, 1);
 }
 
-// Функция отображения IN--OUT панели
+
 void in_out(int addresses[5]) {
-    bc_box(1, 20, 15, 27, WHITE, BLACK, "IN--OUT", GREEN, WHITE);
+    // Рисуем рамку для блока IN--OUT
+    bc_box(1, 20, 13, 27, WHITE, BLACK, "IN--OUT", GREEN, WHITE);
+
+    // Перемещаем курсор в начальную позицию для вывода данных
     mt_gotoXY(21, 2);
 
+    // Выводим адреса и значения
     for (int i = 0; i < 5; i++) {
         int address = addresses[i];
         if (address < 0 || address >= MEMORY_SIZE) {
@@ -140,18 +143,21 @@ void in_out(int addresses[5]) {
         int16_t value = (int16_t)(memory[address] & 0xFFFF);
         char sign = (value & 0x8000) ? '-' : '+';
 
-        printf(BLACK_BG "%02X> %c%04X" RESET_COLORS "\n",
+        // Выводим левую границу и данные
+        printf(BLACK_BG "%02X> %c%04X " RESET_COLORS "\n",
                address, sign, value & 0x7FFF);
+
+        // Перемещаем курсор на следующую строку
+        mt_gotoXY(21 + i + 1, 2);
     }
 }
-
-// Функция для отображения декодированной команды
 void printDecodedCommand(int value) {
     int sign, command, operand;
     sc_commandDecode(value, &sign, &command, &operand);
-
+    
     printf("Decoded command:\n");
     printf("Sign: %s\n", sign ? "-" : "+");
     printf("Command: %d (0x%X)\n", command, command);
-    printf("Operand: %d (0x%X)\n", operand, operand);
+    printf("Operand: %d (0x%%X)\n", operand, operand);
 }
+
