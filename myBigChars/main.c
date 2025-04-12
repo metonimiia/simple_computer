@@ -1,8 +1,8 @@
 #include "../include/bc_chars.h"
 
+#define BOXCHAR_REC "a"
 
-int
-bc_printA(char *str)
+int bc_printA(char *str)
 {
     char buf[8];
     sprintf(buf, "\E(0%s\E(B", str);
@@ -11,8 +11,7 @@ bc_printA(char *str)
     return 0;
 }
 
-int
-bc_strlen (char *str)
+int bc_strlen (char *str)
 {
   int count = 0;
   while (*str != '\0')
@@ -106,3 +105,83 @@ if (header_x > x1 + 1) {
 mt_setdefaultcolor();
 return 0;
 }
+
+
+int
+bc_setbigcharpos (int big[SIZE], int x, int y, int value)
+{
+  if (big == NULL)
+    {
+      return -1;
+    }
+
+  if (value == 0)
+    {
+      big[y / 4] = big[y / 4] & ~(1 << (x + ((y % 4) * BYTE)));
+    }
+  else
+    {
+      big[y / 4] = big[y / 4] | (1 << (x + ((y % 4) * BYTE)));
+    }
+  return 0;
+}
+
+int
+bc_getbigcharpos (int big[SIZE], int x, int y, int *value)
+{
+  if (value == NULL || big == NULL)
+    {
+      return -1;
+    }
+
+  *value = (big[y / sizeof (int)] >> (x + ((y % 4) * BYTE))) & 1;
+  return 0;
+}
+
+
+int bc_printbigchar(int bigchar[SIZE], int x, int y, enum colors fg, enum colors bg) {
+  mt_setfgcolor(fg);
+  mt_setbgcolor(bg);
+
+  for (int row = 0; row < 8; row++) {  // Предполагаем, что bigchar 8x8
+      for (int col = 0; col < 8; col++) {
+          int flag = 0;
+          bc_getbigcharpos(bigchar, col, row, &flag);
+
+          mt_gotoXY(y + row, x + col);  // y - строка, x - столбец
+          if (flag) {
+              bc_printA(BOXCHAR_REC);   // Печатаем символ
+          } else {
+              bc_printA(" ");           // Печатаем пробел
+          }
+      }
+  }
+
+  mt_setdefaultcolor();
+  return 0;
+}
+int
+bc_bigcharwrite (int fd, int *big, int count)
+{
+  if (big == NULL)
+    {
+      return -1;
+    }
+
+  ssize_t n = write (fd, big, count * sizeof (int) * SIZE);
+  return n == -1 ? -1 : 0;
+}
+
+int
+bc_bigcharread (int fd, int *big, int need_count, int *count)
+{
+  if (big == NULL || count == NULL)
+    {
+      return -1;
+    }
+
+  *count = read (fd, big, need_count * sizeof (int) * SIZE)
+           / (sizeof (int) * SIZE);
+  return 0;
+}
+

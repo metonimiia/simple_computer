@@ -1,7 +1,13 @@
 #include "../include/myTerm.h"
 #include "../include/mySimpleComputer.h"
+#include "../include/bc_chars.h"
 #include <stdio.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/io.h>
+#include <sys/stat.h>
+#include <time.h>
 
 #define RED_TEXT "\x1b[31m"
 #define GREEN_TEXT "\x1b[32m"
@@ -158,6 +164,45 @@ void printDecodedCommand(int value) {
     printf("Decoded command:\n");
     printf("Sign: %s\n", sign ? "-" : "+");
     printf("Command: %d (0x%X)\n", command, command);
-    printf("Operand: %d (0x%%X)\n", operand, operand);
+    printf("Operand: %d (0x%X)\n", operand, operand);
 }
 
+
+
+
+void printBigCell(int address, int bigchars[18][ARR_SIZE]) {
+    int value = 0;
+    int sign = 0;
+    int command = 0;
+    int operand = 0;
+
+    // Отрисовка рамки
+    bc_box(73, 9, 128, 20, Fdef, Bdef, "Редактируемая ячейка (увеличено)", Fred, Bgray);
+
+    // Получение значения из памяти
+    sc_memoryGet(address, &value);
+    sc_commandDecode(value, &sign, &command, &operand);
+
+    // Вывод знака (+/-)
+    
+        bc_printbigchar(bigchars[17], 78, 10, Fdef, Bdef);  // Исправлено: (y, x)
+   
+
+    // Разбиение command и operand на полубайты
+    int command1 = command >> 4;
+    command = command & 0x0F;
+    int operand1 = operand >> 4;
+    operand = operand & 0x0F;
+
+    // Вывод command и operand
+    bc_printbigchar (bigchars[command1], 91, 10, Fdef, Bdef);
+    bc_printbigchar (bigchars[command], 100, 10, Fdef, Bdef);
+    bc_printbigchar (bigchars[operand1], 109, 10, Fdef, Bdef);
+    bc_printbigchar (bigchars[operand], 118, 10, Fdef, Bdef);
+
+    // Вывод номера ячейки
+    char buf[100];
+    mt_gotoXY(25, 75);
+    sprintf(buf, "\033[0;%dmНомер редактируемой ячейки: %d", Fblue, address);
+    write(1, buf, strlen(buf));
+}

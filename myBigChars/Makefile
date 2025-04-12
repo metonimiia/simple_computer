@@ -1,23 +1,29 @@
-# myBigChars/Makefile
-
-AR = ar
-ARFLAGS = rcs
 CC = gcc
-CFLAGS = -Wall -Wextra -I../include
+CFLAGS = -Wall -Iinclude
 
-SRC = main.c
-OBJ = $(SRC:.c=.o)
-TARGET = libmyBigChars.a
+# Объекты для компиляции
+PROGS = $(wildcard mySimpleComputer/*.c) $(wildcard myBigChars/*.c) $(wildcard myTerm/*.c) $(wildcard console/*.c)
+OBJS = $(PROGS:.c=.o)
 
-.PHONY: all clean
+# Указываем путь к библиотеке
+LIBRARY = libmySimpleComputer.a
 
-all: $(TARGET)
+# Основная цель
+all: $(OBJS) $(LIBRARY)
 
-$(TARGET): $(OBJ)
-	$(AR) $(ARFLAGS) $@ $^
+# Создаём статическую библиотеку
+$(LIBRARY): $(OBJS)
+	ar -rcs $@ $(OBJS)
 
+# Компиляция исходников в объектные файлы
 %.o: %.c
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) -c -g -o $@ $<
 
+# Форматирование исходных файлов
+format:
+	find . -type f -name '*.[ch]' | xargs clang-format --style=GNU -i --verbose
+
+# Очистка сгенерированных файлов
 clean:
-	rm -f $(OBJ) $(TARGET)
+	rm -rf $(OBJS)
+	rm -rf $(LIBRARY)

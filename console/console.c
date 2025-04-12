@@ -56,10 +56,21 @@ int main() {
 
     // Установка аккумулятора
     sc_accumulatorSet(500);
+    int bigchars[18][2];
+    
+    
 
+    FILE *f = fopen ("font.bin", "rb");
+    if (f == NULL)
+      {
+        printf ("failed to open file\n");
+        exit (EXIT_FAILURE);
+      }
+    fread (bigchars, sizeof (int), 18 * SIZE, f);
+    fclose (f);
     // Отображение памяти
     printMemoryHex();
-
+    printBigCell (0, bigchars);
     // Отображение редактируемой ячейки (первой ячейки)
     printEditableCell();
 
