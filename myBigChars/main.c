@@ -125,7 +125,6 @@ bc_setbigcharpos (int big[SIZE], int x, int y, int value)
     }
   return 0;
 }
-
 int
 bc_getbigcharpos (int big[SIZE], int x, int y, int *value)
 {
@@ -135,29 +134,6 @@ bc_getbigcharpos (int big[SIZE], int x, int y, int *value)
     }
 
   *value = (big[y / sizeof (int)] >> (x + ((y % 4) * BYTE))) & 1;
-  return 0;
-}
-
-
-int bc_printbigchar(int bigchar[SIZE], int x, int y, enum colors fg, enum colors bg) {
-  mt_setfgcolor(fg);
-  mt_setbgcolor(bg);
-
-  for (int row = 0; row < 8; row++) {  // Предполагаем, что bigchar 8x8
-      for (int col = 0; col < 8; col++) {
-          int flag = 0;
-          bc_getbigcharpos(bigchar, col, row, &flag);
-
-          mt_gotoXY(y + row, x + col);  // y - строка, x - столбец
-          if (flag) {
-              bc_printA(BOXCHAR_REC);   // Печатаем символ
-          } else {
-              bc_printA(" ");           // Печатаем пробел
-          }
-      }
-  }
-
-  mt_setdefaultcolor();
   return 0;
 }
 int
@@ -185,3 +161,25 @@ bc_bigcharread (int fd, int *big, int need_count, int *count)
   return 0;
 }
 
+
+int bc_printbigchar(int bigchar[SIZE], int x, int y, enum colors fg, enum colors bg) {
+  mt_setfgcolor(fg);
+  mt_setbgcolor(bg);
+
+  for (int row = 0; row < 8; row++) {  // Предполагаем, что bigchar 8x8
+      for (int col = 0; col < 8; col++) {
+          int flag = 0;
+          bc_getbigcharpos(bigchar, col, row, &flag);
+
+          mt_gotoXY(y + row, x + col);  // y - строка, x - столбец
+          if (flag) {
+              bc_printA(BOXCHAR_REC);   // Печатаем символ
+          } else {
+              bc_printA(" ");           // Печатаем пробел
+          }
+      }
+  }
+
+  mt_setdefaultcolor();
+  return 0;
+}

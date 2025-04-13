@@ -43,11 +43,9 @@ enum Colors
 int bc_getbigcharpos (int big[ARR_SIZE], int x, int y, int *value);
 int bc_bigcharread (int fd, int *big, int need_count, int *count);
 int bc_bigcharwrite (int fd, int *big, int count);
-bc_printbigchar (int bigchar[SIZE], int x, int y, enum colors fg,
-    enum colors bg);
+int bc_printbigchar(int bigchar[SIZE], int x, int y, enum colors fg, enum colors bg);
 int bc_setbigcharpos (int big[ARR_SIZE], int x, int y, int value);
-void
-printBigCell (int address, int bigchars[18][ARR_SIZE]);
+
 
 int bc_printA(char *str);
 int bc_strlen(char *str);

@@ -19,7 +19,7 @@
 int memory[MEMORY_SIZE];
 // Функция для отображения памяти
 void printMemoryHex() {
-    bc_box(1, 1, 73, 16, WHITE, BLACK, "Память", RED, BLACK);
+    bc_box(1, 1, 73, 16, WHITE, BLACK, "Оперативная память", RED, BLACK);
     mt_gotoXY(2, 2);
 
     printf(RED_TEXT WHITE_BG);
@@ -81,21 +81,21 @@ void printAccumulator() {
 }
 // Функция для отображения счетчика команд
 void printCounters() {
-    bc_box(73, 5, 100, 8, WHITE, BLACK, "Счетчик команд", RED, BLACK);
-    mt_gotoXY(6, 74);
+    bc_box(73, 7, 100, 4, WHITE, BLACK, "Счетчик команд", RED, BLACK);
+    mt_gotoXY(5, 74);
 
     int ic;
     sc_icounterGet(&ic);
 
     printf(WHITE_TEXT BLACK_BG);
-    printf("T:00      IC:%04X\n", ic & 0x7FFF);
+    printf("T:00          IC:%04X\n", ic & 0x7FFF);
     mt_setdefaultcolor();
 }
 
 
 // Функция для отображения регистра флагов
 void printFlags() {
-    bc_box(100, 1, 128, 4, WHITE, BLACK, "Флаги", RED, BLACK);
+    bc_box(100, 1, 128, 4, WHITE, BLACK, "Регистр флагов", RED, BLACK);
     mt_gotoXY(2, 104);
 
     int p, zero, m = 0, t, e;
@@ -113,8 +113,8 @@ void printFlags() {
 
 // Функция для отображения панели "Команда"
 void printCommandPanel() {
-    bc_box(100, 5, 128, 8, WHITE, BLACK, "Команда", RED, BLACK);
-    mt_gotoXY(6, 104);
+    bc_box(100, 7, 128, 4, WHITE, BLACK, "Команда", RED, BLACK);
+    mt_gotoXY(5, 104);
 
     int value;
     sc_memoryGet(0, &value);
@@ -122,7 +122,7 @@ void printCommandPanel() {
     int sign, command, operand;
     if (sc_commandDecode(value, &sign, &command, &operand) == 0) {
         printf(WHITE_TEXT BLACK_BG);
-        printf("%c %02X : %02X\n", sign ? '-' : '+', command, operand);
+        printf("      %c %02X : %02X\n", sign ? '-' : '+', command, operand);
     } else {
         printf(RED_TEXT BLACK_BG "Неверная команда\n");
     }
@@ -133,10 +133,10 @@ void printCommandPanel() {
 
 void in_out(int addresses[5]) {
     // Рисуем рамку для блока IN--OUT
-    bc_box(1, 20, 13, 27, WHITE, BLACK, "IN--OUT", GREEN, WHITE);
+    bc_box(78, 19, 90, 26, WHITE, BLACK, "IN- -OUT", GREEN, WHITE);
 
     // Перемещаем курсор в начальную позицию для вывода данных
-    mt_gotoXY(21, 2);
+    mt_gotoXY(20, 79);
 
     // Выводим адреса и значения
     for (int i = 0; i < 5; i++) {
@@ -154,7 +154,7 @@ void in_out(int addresses[5]) {
                address, sign, value & 0x7FFF);
 
         // Перемещаем курсор на следующую строку
-        mt_gotoXY(21 + i + 1, 2);
+        mt_gotoXY(20 + i + 1, 79);
     }
 }
 void printDecodedCommand(int value) {
@@ -177,16 +177,19 @@ void printBigCell(int address, int bigchars[18][ARR_SIZE]) {
     int operand = 0;
 
     // Отрисовка рамки
-    bc_box(73, 9, 128, 20, Fdef, Bdef, "Редактируемая ячейка (увеличено)", Fred, Bgray);
-
+    bc_box(73, 7, 128, 19, WHITE, BLACK, "Редактируемая ячейка (увеличено)", RED, WHITE);
+    
     // Получение значения из памяти
     sc_memoryGet(address, &value);
     sc_commandDecode(value, &sign, &command, &operand);
 
     // Вывод знака (+/-)
-    
-        bc_printbigchar(bigchars[17], 78, 10, Fdef, Bdef);  // Исправлено: (y, x)
-   
+    if (sign == 1) {
+        bc_printbigchar(bigchars[17], 75, 9, WHITE, BLACK); // '-'
+    } else {
+        bc_printbigchar(bigchars[16], 75, 9, WHITE, BLACK); // '+'
+    }
+          
 
     // Разбиение command и operand на полубайты
     int command1 = command >> 4;
@@ -195,14 +198,14 @@ void printBigCell(int address, int bigchars[18][ARR_SIZE]) {
     operand = operand & 0x0F;
 
     // Вывод command и operand
-    bc_printbigchar (bigchars[command1], 91, 10, Fdef, Bdef);
-    bc_printbigchar (bigchars[command], 100, 10, Fdef, Bdef);
-    bc_printbigchar (bigchars[operand1], 109, 10, Fdef, Bdef);
-    bc_printbigchar (bigchars[operand], 118, 10, Fdef, Bdef);
+    bc_printbigchar (bigchars[command1], 85, 9, WHITE, BLACK);
+    bc_printbigchar (bigchars[command], 96, 9, WHITE, BLACK);
+    bc_printbigchar (bigchars[operand1], 107, 9, WHITE, BLACK);
+    bc_printbigchar (bigchars[operand], 118, 9, WHITE, BLACK);
 
     // Вывод номера ячейки
     char buf[100];
-    mt_gotoXY(25, 75);
+    mt_gotoXY(17, 75);
     sprintf(buf, "\033[0;%dmНомер редактируемой ячейки: %d", Fblue, address);
     write(1, buf, strlen(buf));
 }

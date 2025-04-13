@@ -70,7 +70,7 @@ int main() {
     fclose (f);
     // Отображение памяти
     printMemoryHex();
-    printBigCell (0, bigchars);
+    printBigCell (1, bigchars);
     // Отображение редактируемой ячейки (первой ячейки)
     printEditableCell();
 
