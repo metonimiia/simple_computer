@@ -55,7 +55,7 @@ int main() {
     sc_regSet(FLAG_IGNORE_CLOCK, 1);
 
     // Установка аккумулятора
-    sc_accumulatorSet(500);
+    sc_accumulatorSet(0x0001);
     int bigchars[18][2];
     
     
@@ -70,7 +70,7 @@ int main() {
     fclose (f);
     // Отображение памяти
     printMemoryHex();
-    printBigCell (1, bigchars);
+    printBigCell (bigchars);
     // Отображение редактируемой ячейки (первой ячейки)
     printEditableCell();
 

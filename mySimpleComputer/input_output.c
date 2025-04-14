@@ -17,37 +17,58 @@
 #define RESET_COLORS "\x1b[0m"
 
 int memory[MEMORY_SIZE];
+int selectedCell = 5; // Адрес выбранной ячейки (по умолчанию 0)
 // Функция для отображения памяти
 void printMemoryHex() {
     bc_box(1, 1, 73, 16, WHITE, BLACK, "Оперативная память", RED, BLACK);
     mt_gotoXY(2, 2);
 
-    printf(RED_TEXT WHITE_BG);
-    int val = memory[0];
-    char sign = (val & 0x4000) ? '-' : '+';
-    printf("%c%04X  " RESET_COLORS, sign, val & 0x7FFF);
+    for (int i = 0; i < MEMORY_SIZE; i++) {
+        int val = memory[i];
+        int sign, command, operand;
 
-    printf(WHITE_TEXT BLACK_BG);
-    for (int i = 1; i < MEMORY_SIZE; i++) {
-        if (i % 10 == 0) {
-            printf("\n\x1b[%d;2H", 2 + i / 10);
+        char buf[7] = "??????";
+
+        if (sc_commandDecode(val, &sign, &command, &operand) == 0) {
+            // Успешное декодирование
+            snprintf(buf, sizeof(buf), "%c%02X%02X", sign ? '-' : '+', command, operand);
+        } else {
+            // Невалидная команда
+            snprintf(buf, sizeof(buf), " ????");
         }
 
-        val = memory[i];
-        sign = (val & 0x4000) ? '-' : '+';
-        printf("%c%04X  ", sign, val & 0x7FFF);
+        // Цвет выделения выбранной ячейки
+        if (i == selectedCell) {
+            mt_setfgcolor(RED);
+            mt_setbgcolor(WHITE);
+        } else {
+            mt_setfgcolor(WHITE);
+            mt_setbgcolor(BLACK);
+        }
+
+        printf("%s  ", buf);
+        mt_setdefaultcolor();
+
+        // Переход на следующую строку каждые 10 ячеек
+        if ((i + 1) % 10 == 0 && i != 0) {
+            int row = 2 + (i + 1) / 10;
+            mt_gotoXY(row, 2);
+        }
     }
 
-    printf(RESET_COLORS "\n");
+    mt_setdefaultcolor();
+    printf("\n");
 }
+
+
 
 // Функция для отображения редактируемой ячейки
 void printEditableCell() {
     bc_box(1, 16, 73, 19, WHITE, BLACK, "Редактируемая ячейка (формат)", RED, WHITE);
     mt_gotoXY(17, 2);
 
-    uint16_t raw_value = memory[0] & 0x7FFF;
-    int is_negative = memory[0] & 0x4000;
+    uint16_t raw_value = memory[selectedCell] & 0x7FFF;
+    int is_negative = memory[selectedCell] & 0x4000;
 
     int decimal_value;
     if (is_negative) {
@@ -58,11 +79,11 @@ void printEditableCell() {
 
     printf(WHITE_TEXT BLACK_BG);
     printf("dec: %6d  | ", decimal_value);
-    printf("oct: %6o  | ", memory[0] & 0x7FFF);
-    printf("hex: %04X   | ", memory[0] & 0x7FFF);
+    printf("oct: %6o  | ", memory[selectedCell] & 0x7FFF);
+    printf("hex: %04X   | ", memory[selectedCell] & 0x7FFF);
     printf("bin: ");
     for (int i = 14; i >= 0; i--) {
-        printf("%d", (memory[0] >> i) & 1);
+        printf("%d", (memory[selectedCell] >> i) & 1);
     }
     printf(RESET_COLORS "\n");
 }
@@ -72,13 +93,30 @@ void printAccumulator() {
     bc_box(73, 1, 100, 4, WHITE, BLACK, "Аккумулятор", RED, BLACK);
     mt_gotoXY(2, 74);
 
-    int acc;
-    sc_accumulatorGet(&acc);
+    int value = memory[8];
+
+    int sign, command, operand;
 
     printf(WHITE_TEXT BLACK_BG);
-    printf("sc: %04X    hex: %04X\n", acc, acc & 0x7FFF);
+
+    // Пытаемся декодировать значение как команду
+    if (sc_commandDecode(value, &sign, &command, &operand) == 0) {
+        // Если успешно — отображаем в формате +XXYY
+        printf("sc: %c%02X%02X  ", sign ? '-' : '+', command, operand);
+    } else {
+        // Если невалидная команда — отображаем как ?????
+        printf("sc:  ????  ");
+    }
+
+    // HEX-представление всегда есть
+    printf("hex: %04X ", value & 0x7FFF);
+
     mt_setdefaultcolor();
 }
+
+
+
+
 // Функция для отображения счетчика команд
 void printCounters() {
     bc_box(73, 7, 100, 4, WHITE, BLACK, "Счетчик команд", RED, BLACK);
@@ -88,7 +126,7 @@ void printCounters() {
     sc_icounterGet(&ic);
 
     printf(WHITE_TEXT BLACK_BG);
-    printf("T:00          IC:%04X\n", ic & 0x7FFF);
+    printf("T:00          IC:%04X\n", memory[selectedCell] & 0x7FFF);
     mt_setdefaultcolor();
 }
 
@@ -117,7 +155,7 @@ void printCommandPanel() {
     mt_gotoXY(5, 104);
 
     int value;
-    sc_memoryGet(0, &value);
+    sc_memoryGet(selectedCell, &value);
 
     int sign, command, operand;
     if (sc_commandDecode(value, &sign, &command, &operand) == 0) {
@@ -170,11 +208,12 @@ void printDecodedCommand(int value) {
 
 
 
-void printBigCell(int address, int bigchars[18][ARR_SIZE]) {
+void printBigCell(int bigchars[18][ARR_SIZE]) {
     int value = 0;
     int sign = 0;
     int command = 0;
     int operand = 0;
+    int address = selectedCell;
 
     // Отрисовка рамки
     bc_box(73, 7, 128, 19, WHITE, BLACK, "Редактируемая ячейка (увеличено)", RED, WHITE);
