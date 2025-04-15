@@ -17,6 +17,7 @@
 #define RESET_COLORS "\x1b[0m"
 
 int memory[MEMORY_SIZE];
+
 int selectedCell = 5; // Адрес выбранной ячейки (по умолчанию 0)
 // Функция для отображения памяти
 void printMemoryHex() {
@@ -208,6 +209,7 @@ void printDecodedCommand(int value) {
 
 
 
+
 void printBigCell(int bigchars[18][ARR_SIZE]) {
     int value = 0;
     int sign = 0;
@@ -247,4 +249,6 @@ void printBigCell(int bigchars[18][ARR_SIZE]) {
     mt_gotoXY(17, 75);
     sprintf(buf, "\033[0;%dmНомер редактируемой ячейки: %d", Fblue, address);
     write(1, buf, strlen(buf));
+    //bc_box(1, 19, 78, 26, WHITE, BLACK, "Кэш-память", GREEN, WHITE);
+    //bc_box(90, 19, 128, 26, WHITE, BLACK, "Клавиши", GREEN, WHITE);
 }
