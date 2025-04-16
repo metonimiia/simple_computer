@@ -18,7 +18,7 @@
 
 int memory[MEMORY_SIZE];
 
-int selectedCell = 5; // Адрес выбранной ячейки (по умолчанию 0)
+int selectedCell = 1; // Адрес выбранной ячейки (по умолчанию 0)
 // Функция для отображения памяти
 void printMemoryHex() {
     bc_box(1, 1, 73, 16, WHITE, BLACK, "Оперативная память", RED, BLACK);
@@ -150,6 +150,10 @@ void printFlags() {
     mt_setdefaultcolor();
 }
 
+int is_valid_command(int command) {
+    return (command >= 0x00 && command <= 0x4C);
+}
+
 // Функция для отображения панели "Команда"
 void printCommandPanel() {
     bc_box(100, 7, 128, 4, WHITE, BLACK, "Команда", RED, BLACK);
@@ -160,14 +164,21 @@ void printCommandPanel() {
 
     int sign, command, operand;
     if (sc_commandDecode(value, &sign, &command, &operand) == 0) {
-        printf(WHITE_TEXT BLACK_BG);
-        printf("      %c %02X : %02X\n", sign ? '-' : '+', command, operand);
+        if (is_valid_command(command)) {
+            printf(WHITE_TEXT BLACK_BG);
+            printf("      %c %02X : %02X\n", sign ? '-' : '+', command, operand);
+        } else {
+            printf(RED_TEXT BLACK_BG);
+            printf("     !%c %02X : %02X\n", sign ? '-' : '+', command, operand);
+        }
     } else {
         printf(RED_TEXT BLACK_BG "Неверная команда\n");
     }
+
     mt_setdefaultcolor();
     mt_gotoXY(30, 1);
 }
+
 
 
 void in_out(int addresses[5]) {
