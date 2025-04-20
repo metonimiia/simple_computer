@@ -25,6 +25,7 @@ int selected = 0;
 int running = 1;
 int bigchars[18][2];
 int memory[MEMORY_SIZE];
+int accumulator = 0;
 
 void loadFont() {
     FILE *f = fopen("font.bin", "rb");
@@ -214,26 +215,19 @@ void printAccumulator() {
     bc_box(73, 1, 100, 4, WHITE, BLACK, "Аккумулятор", RED, BLACK);
     mt_gotoXY(2, 74);
 
-    int value = memory[8];
-
-    int sign, command, operand;
-
     printf(WHITE_TEXT BLACK_BG);
 
-    // Пытаемся декодировать значение как команду
-    if (sc_commandDecode(value, &sign, &command, &operand) == 0) {
-        // Если успешно — отображаем в формате +XXYY
+    int sign, command, operand;
+    if (sc_commandDecode(accumulator, &sign, &command, &operand) == 0) {
         printf("sc: %c%02X%02X  ", sign ? '-' : '+', command, operand);
     } else {
-        // Если невалидная команда — отображаем как ?????
         printf("sc:  ????  ");
     }
-
-    // HEX-представление всегда есть
-    printf("hex: %04X ", value & 0x7FFF);
+    printf("hex: %04X ", accumulator & 0x7FFF);
 
     mt_setdefaultcolor();
 }
+
 int is_valid_command(int command) {
     return (command >= 0x00 && command <= 0x4C);
 }
@@ -328,12 +322,12 @@ void inPlaceInput(int type) {
     // Определяем позицию ввода в зависимости от типа
     if (type == INPUTCELL) {
         row = 2 + selected / 10;
-        col = 2 + (selected % 10) * 6;
+        col = 2 + (selected % 10) * 7;
         sc_memoryGet(selected, &value);
     } 
     else if (type == INPUTACCUM) {
         row = 2;
-        col = 69;
+        col = 78;
         sc_accumulatorGet(&value);
     } 
     else if (type == INPUTICOUNTER) {
@@ -384,7 +378,7 @@ void memorySave() {
     mt_setcursorvisible(0);
     mt_gotoXY(1, 26);
     printf("                                        ");
-    mt_gotoXY(1, 26);
+    mt_gotoXY(27, 3);
     printf("%*s", 50, " ");  // Заполняем 50 пробелами
 }
 
@@ -453,10 +447,22 @@ void handleInput() {
             inPlaceInput(INPUTCELL);
             break;
         case F5:
-            inPlaceInput(INPUTACCUM);
+            //inPlaceInput(INPUTACCUM);
+            mt_gotoXY(27, 2);
+            printf(WHITE_TEXT BLACK_BG "ввод аккумулятора:          ");  // Поле для ввода
+            mt_gotoXY(27, 21);  // Курсор в середину поля
+            
+
+            int new_value;
+            if (rk_readvalue(&new_value, 10) == 0) {  // Ввод 4 hex-цифр
+            accumulator = new_value & 0x7FFF;  // Обрезаем до 14 бит
+            }
+            mt_gotoXY(27, 2);
+            printf("%*s", 50, " ");
             break;
         case F6:
             inPlaceInput(INPUTICOUNTER);
+           
             break;
         case L:
             memoryLoad();
