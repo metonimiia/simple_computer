@@ -23,8 +23,8 @@
 
 int selected = 0;
 int running = 1;
-int bigchars[18][2];
-int memory[MEMORY_SIZE];
+extern int bigchars[18][2];
+ int memory[MEMORY_SIZE];
 int accumulator = 0;
 
 void loadFont() {
@@ -461,9 +461,34 @@ void handleInput() {
             printf("%*s", 50, " ");
             break;
         case F6:
-            inPlaceInput(INPUTICOUNTER);
-           
+             // Ввод счетчика команд
+            mt_gotoXY(27, 2);
+            printf(WHITE_TEXT BLACK_BG "Ввод счетчика команд (0-99): ");
+            mt_gotoXY(27, 30);  // Позиция для ввода значения
+            
+            rk_mytermregime(1, 1, 1, 1, 1);  // Включаем режим ввода
+            mt_setcursorvisible(1);
+            
+            int ic_value;
+            char input_buf[10];
+            int bytes_read = read(STDIN_FILENO, input_buf, sizeof(input_buf)-1);
+            
+            if(bytes_read > 0) {
+                input_buf[bytes_read] = '\0';
+                ic_value = strtol(input_buf, NULL, 10);
+                
+                if(ic_value >= 0 && ic_value < MEMORY_SIZE) {
+                    sc_icounterSet(ic_value);
+                    selected = ic_value;  // Перемещаем выделение на новую ячейку
+                } else {
+                    sc_regSet(FLAG_MEMORY_ERROR, 1);
+                }
+            }
+            
+            rk_mytermregime(0, 1, 1, 0, 0);  // Возвращаем стандартный режим
+            mt_setcursorvisible(0);
             break;
+
         case L:
             memoryLoad();
             break;
@@ -491,7 +516,8 @@ int main() {
     // Настройка терминала
     rk_mytermregime(0, 1, 1, 0, 0);
     mt_setcursorvisible(0);
-    
+    sc_regSet(FLAG_INVALID_COMMAND, 1); 
+    sc_regSet(FLAG_IGNORE_CLOCK, 1); 
     // Главный цикл
     while (running) {
         updateDisplay();
