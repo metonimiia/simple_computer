@@ -194,20 +194,74 @@ void printCommandPanel() {
 }
 
 void printFlags() {
+    // Отрисовка рамки
     bc_box(100, 1, 128, 4, WHITE, BLACK, "Регистр флагов", RED, BLACK);
     mt_gotoXY(2, 104);
 
-    int p, zero, m = 0, t, e;
+    int p, zero, m = 0, t = 0, e = 0;
+
+    // Получение текущего значения ячейки памяти
+    int value = 0;
+    sc_memoryGet(selected, &value);
+
+    // Извлечение команды (старшие 7 бит)
+    int command = (value >> 7) & 0x7F;
+
+    // Проверка команды: если недопустима — поднять флаги T и E
+    if (!is_valid_command(command)) {
+        sc_regSet(FLAG_INVALID_COMMAND, 1);
+        sc_regSet(FLAG_IGNORE_CLOCK, 1);
+        t = 1;
+        e = 1;
+    } else {
+        sc_regSet(FLAG_INVALID_COMMAND, 0);
+        sc_regSet(FLAG_IGNORE_CLOCK, 0);
+        t = 0;
+        e = 0;
+    }
+
+    // Получение остальных флагов
     sc_regGet(FLAG_OVERFLOW, &p);
     sc_regGet(FLAG_DIVISION_BY_ZERO, &zero);
     sc_regGet(FLAG_MEMORY_ERROR, &m);
-    sc_regGet(FLAG_INVALID_COMMAND, &t);
-    sc_regGet(FLAG_IGNORE_CLOCK, &e);
 
+    // Вывод состояния флагов
     printf(WHITE_TEXT BLACK_BG);
     printf("%c   %c   %c   %c   %c\n",
-           p ? 'P' : '_', zero ? '0' : '_', m ? 'M' : '_', t ? 'T' : '_', e ? 'E' : '_');
+           p ? 'P' : '_',
+           zero ? '0' : '_',
+           m ? 'M' : '_',
+           t ? 'T' : '_',
+           e ? 'E' : '_');
+
     mt_setdefaultcolor();
+}
+
+
+
+
+int is_valid_command(int command) {
+    // Список допустимых команд
+    const int valid_commands[] = {
+        0x00, 0x01,
+        0x0A, 0x0B, 0x14, 0x15, 0x1E, 0x1F,
+        0x20, 0x21, 0x28, 0x29, 0x2A, 0x2B,
+        0x33, 0x34, 0x35, 0x36, 0x37, 0x38,
+        0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E,
+        0x3F, 0x40, 0x41, 0x42, 0x43, 0x44,
+        0x45, 0x46, 0x47, 0x48, 0x49, 0x4A,
+        0x4B, 0x4C
+    };
+    const int num_valid = sizeof(valid_commands) / sizeof(valid_commands[0]);
+
+    // Проверяем, есть ли команда в списке допустимых
+    for (int i = 0; i < num_valid; i++) {
+        if (command == valid_commands[i]) {
+            return 1;
+        }
+    }
+    
+    return 0;
 }
 
 // Функция для отображения аккумулятора
@@ -228,9 +282,6 @@ void printAccumulator() {
     mt_setdefaultcolor();
 }
 
-int is_valid_command(int command) {
-    return (command >= 0x00 && command <= 0x4C);
-}
 
 void printDecodedCommand(int value) {
     int sign, command, operand;
