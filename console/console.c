@@ -48,7 +48,7 @@ void initMemory(int count) {
 
         if (i == 0) {
             // -7F7F: знак = 1, opcode = 0x7F, operand = 0x7F
-            value = (0 << 14) | (0 << 7) | 1;
+            value = (1 << 14) | (0 << 7) | 1;
         } 
         else if (i == 1) {
             // -7F7E: знак = 1, opcode = 0x7F, operand = 0x7E
@@ -211,9 +211,6 @@ void printFlags() {
 }
 
 
-
-
-
 int is_valid_command(int command) {
     // Список допустимых команд
     const int valid_commands[] = {
@@ -344,6 +341,7 @@ void printBigCell(int bigchars[18][ARR_SIZE]) {
     // Вывод номера ячейки
     char buf[100];
     mt_gotoXY(17, 75);
+    write(1, "\033[K", 3); // Очистка до конца строки
     sprintf(buf, "\033[0;%dmНомер редактируемой ячейки: %d", Fblue, address);
     write(1, buf, strlen(buf));
     
@@ -469,17 +467,48 @@ void handleInput() {
         case ESC:
             running = 0;
             break;
-        case LEFT:
-            selected = (selected % 10 == 0) ? selected + 9 : selected - 1;
+            case LEFT:
+            if (selected % 10 == 0)
+                selected += (selected / 10 == 12) ? 7 : 9; // строка 12 — 8 ячеек, остальные — 10
+            else
+                selected--;
             break;
+    
         case RIGHT:
-            selected = (selected % 10 == 9) ? selected - 9 : selected + 1;
+            if ((selected / 10 == 12 && selected % 10 == 7) || 
+                (selected / 10 < 12 && selected % 10 == 9))
+            {
+                selected -= (selected / 10 == 12) ? 7 : 9;
+            } else {
+                selected++;
+            }
             break;
+    
         case UP:
-            selected = (selected < 10) ? selected + 90 : selected - 10;
+            if (selected < 10) {
+                // из первой строки вверх — на последнюю строку (только 8 ячеек)
+                int pos = selected % 10;
+                if (pos < 8)
+                    selected = 120 + pos;
+                else
+                    selected = 127; // на максимум допустимого
+            } else {
+                selected -= 10;
+            }
             break;
+    
         case DOWN:
-            selected = (selected >= 90) ? selected - 90 : selected + 10;
+            if (selected >= 120) {
+                // в последней строке — вверх
+                selected %= 10;
+            } else if (selected + 10 < 128) {
+                int next = selected + 10;
+                // если попадем в строку 12, проверим, влезаем ли в 8 ячеек
+                if (next >= 120 && next % 10 >= 8)
+                    selected = 127;
+                else
+                    selected = next;
+            }
             break;
         case ENTER:
             inPlaceInput(INPUTCELL);

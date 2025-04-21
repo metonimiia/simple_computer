@@ -3,59 +3,79 @@
 #include "../include/myTerm.h"
 
 
-int
-rk_readvalue (int *value, int timeout)
+int rk_readvalue(int *value, int timeout)
 {
-  int buf[5] = { 0 };
-  enum keys key[5] = { 0 };
-  int flag = 1;
+    enum keys key;
+    int sign = 0, command = 0, operand = 0;
+    int temp = 0;
 
-  rk_mytermsave ();
-  rk_mytermregime (0, timeout, 1, 1, 0);
+    rk_mytermsave();
+    rk_mytermregime(0, timeout, 1, 1, 0);
 
-  for (int i = 0; i < 5; i++)
-    {
-      rk_readkey (key + i);
-      enum keys k = key[i];
-      if (i == 0)
-        {
-          flag = (k == PLUS || k == MINUS);
-        }
-      else if (i == 1)
-        {
-          flag = (k >= NUM0 && k <= NUM5);
-        }
-      else if (i == 2 || i == 4)
-        {
-          flag = (k >= NUM0 && k <= F);
-        }
-      else if (i == 3)
-        {
-          flag = (k >= NUM0 && k <= NUM7);
+    // 1. Ввод знака
+    if (rk_readkey(&key) != 0 || (key != PLUS && key != MINUS)) {
+        rk_mytermrestore();
+        return -1;
+    }
+    sign = (key == MINUS) ? 1 : 0;
+
+    // 2. Ввод 2 hex-цифр для command
+    for (int i = 0; i < 2; ++i) {
+        if (rk_readkey(&key) != 0) {
+            rk_mytermrestore();
+            return -1;
         }
 
-      if (!flag)
-        {
-          rk_mytermrestore ();
-          return -1;
+        if (key >= NUM0 && key <= NUM9) {
+            temp = key - NUM0;
+        } else if (key >= A && key <= F) {
+            temp = 10 + (key - A);
+        } else {
+            rk_mytermrestore();
+            return -1;
         }
 
-      if (k == PLUS || k == MINUS)
-        {
-          buf[i] = k - PLUS;
-        }
-      else
-        {
-          buf[i] = k - NUM0;
-        }
+        command = (command << 4) | temp;
     }
 
-  sc_commandEncode (buf[0], buf[1] * 16 + buf[2], buf[3] * 16 + buf[4], value);
+    if (command > 0x7F) {
+        rk_mytermrestore();
+        return -1;
+    }
 
-  rk_mytermrestore ();
+    // 3. Ввод 2 hex-цифр для operand
+    for (int i = 0; i < 2; ++i) {
+        if (rk_readkey(&key) != 0) {
+            rk_mytermrestore();
+            return -1;
+        }
 
-  return 0;
+        if (key >= NUM0 && key <= NUM9) {
+            temp = key - NUM0;
+        } else if (key >= A && key <= F) {
+            temp = 10 + (key - A);
+        } else {
+            rk_mytermrestore();
+            return -1;
+        }
+
+        operand = (operand << 4) | temp;
+    }
+
+    if (operand > 0x7F) {
+        rk_mytermrestore();
+        return -1;
+    }
+
+    // 4. Сборка значения
+    *value = (sign << 14) | (command << 7) | operand;
+
+    rk_mytermrestore();
+    return 0;
 }
+
+
+
 
 int
 rk_readkey (enum keys *key)
