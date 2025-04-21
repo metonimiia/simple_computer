@@ -80,7 +80,7 @@ void printCounters() {
     sc_icounterGet(&ic);
 
     printf(WHITE_TEXT BLACK_BG);
-    printf("T:00          IC:%04X\n", memory[selected] & 0x7FFF);
+    printf("T:00          IC:%04X\n", selected);  // Изменено memory[selected] & 0x7FFF на selected
     mt_setdefaultcolor();
 }
 
@@ -194,48 +194,22 @@ void printCommandPanel() {
 }
 
 void printFlags() {
-    // Отрисовка рамки
     bc_box(100, 1, 128, 4, WHITE, BLACK, "Регистр флагов", RED, BLACK);
     mt_gotoXY(2, 104);
 
-    int p, zero, m = 0, t = 0, e = 0;
-
-    // Получение текущего значения ячейки памяти
-    int value = 0;
-    sc_memoryGet(selected, &value);
-
-    // Извлечение команды (старшие 7 бит)
-    int command = (value >> 7) & 0x7F;
-
-    // Проверка команды: если недопустима — поднять флаги T и E
-    if (!is_valid_command(command)) {
-        sc_regSet(FLAG_INVALID_COMMAND, 1);
-        sc_regSet(FLAG_IGNORE_CLOCK, 1);
-        t = 1;
-        e = 1;
-    } else {
-        sc_regSet(FLAG_INVALID_COMMAND, 0);
-        sc_regSet(FLAG_IGNORE_CLOCK, 0);
-        t = 0;
-        e = 0;
-    }
-
-    // Получение остальных флагов
+    int p, zero, m = 0, t, e;
     sc_regGet(FLAG_OVERFLOW, &p);
     sc_regGet(FLAG_DIVISION_BY_ZERO, &zero);
     sc_regGet(FLAG_MEMORY_ERROR, &m);
+    sc_regGet(FLAG_INVALID_COMMAND, &t);
+    sc_regGet(FLAG_IGNORE_CLOCK, &e);
 
-    // Вывод состояния флагов
     printf(WHITE_TEXT BLACK_BG);
     printf("%c   %c   %c   %c   %c\n",
-           p ? 'P' : '_',
-           zero ? '0' : '_',
-           m ? 'M' : '_',
-           t ? 'T' : '_',
-           e ? 'E' : '_');
-
+           p ? 'P' : '_', zero ? '0' : '_', m ? 'M' : '_', t ? 'T' : '_', e ? 'E' : '_');
     mt_setdefaultcolor();
 }
+
 
 
 
@@ -270,14 +244,27 @@ void printAccumulator() {
     mt_gotoXY(2, 74);
 
     printf(WHITE_TEXT BLACK_BG);
-
+    
     int sign, command, operand;
     if (sc_commandDecode(accumulator, &sign, &command, &operand) == 0) {
         printf("sc: %c%02X%02X  ", sign ? '-' : '+', command, operand);
     } else {
         printf("sc:  ????  ");
     }
-    printf("hex: %04X ", accumulator & 0x7FFF);
+
+    // Исправленный вывод hex с правильной обработкой отрицательных чисел
+    uint16_t raw_value = accumulator & 0x7FFF;
+    int is_negative = accumulator & 0x4000;
+    
+    if (is_negative) {
+        // Правильное преобразование для отрицательных чисел:
+        // 1. Берем модуль числа (инверсия + 1)
+        // 2. Применяем маску 0x7FFF чтобы остаться в 15-битном диапазоне
+        raw_value = ((~raw_value) + 1) & 0x7FFF;
+        printf("hex: -%04X ", raw_value);
+    } else {
+        printf("hex: %04X ", raw_value);
+    }
 
     mt_setdefaultcolor();
 }
@@ -567,8 +554,8 @@ int main() {
     // Настройка терминала
     rk_mytermregime(0, 1, 1, 0, 0);
     mt_setcursorvisible(0);
+    sc_regSet(FLAG_IGNORE_CLOCK, 1);
     sc_regSet(FLAG_INVALID_COMMAND, 1); 
-    sc_regSet(FLAG_IGNORE_CLOCK, 1); 
     // Главный цикл
     while (running) {
         updateDisplay();
