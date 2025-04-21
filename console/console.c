@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
 #include <sys/io.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -194,6 +195,17 @@ void printCommandPanel() {
 }
 
 void printFlags() {
+    for (int addr = 0; addr < MEMORY_SIZE; addr++) {
+        int value;
+        sc_memoryGet(addr, &value);
+        int sign, command, operand;
+        if (sc_commandDecode(value, &sign, &command, &operand) == 0) {
+            if (!is_valid_command(command)) {
+                sc_regSet(FLAG_INVALID_COMMAND, 1);
+                break;
+            }
+        }
+    }
     bc_box(100, 1, 128, 4, WHITE, BLACK, "Регистр флагов", RED, BLACK);
     mt_gotoXY(2, 104);
 
@@ -201,8 +213,8 @@ void printFlags() {
     sc_regGet(FLAG_OVERFLOW, &p);
     sc_regGet(FLAG_DIVISION_BY_ZERO, &zero);
     sc_regGet(FLAG_MEMORY_ERROR, &m);
-    sc_regGet(FLAG_INVALID_COMMAND, &t);
-    sc_regGet(FLAG_IGNORE_CLOCK, &e);
+    sc_regGet(FLAG_IGNORE_CLOCK, &t);
+    sc_regGet(FLAG_INVALID_COMMAND, &e);
 
     printf(WHITE_TEXT BLACK_BG);
     printf("%c   %c   %c   %c   %c\n",
@@ -241,30 +253,18 @@ void printAccumulator() {
     mt_gotoXY(2, 74);
 
     printf(WHITE_TEXT BLACK_BG);
-    
+
     int sign, command, operand;
     if (sc_commandDecode(accumulator, &sign, &command, &operand) == 0) {
         printf("sc: %c%02X%02X  ", sign ? '-' : '+', command, operand);
     } else {
         printf("sc:  ????  ");
     }
-
-    // Исправленный вывод hex с правильной обработкой отрицательных чисел
-    uint16_t raw_value = accumulator & 0x7FFF;
-    int is_negative = accumulator & 0x4000;
-    
-    if (is_negative) {
-        // Правильное преобразование для отрицательных чисел:
-        // 1. Берем модуль числа (инверсия + 1)
-        // 2. Применяем маску 0x7FFF чтобы остаться в 15-битном диапазоне
-        raw_value = ((~raw_value) + 1) & 0x7FFF;
-        printf("hex: -%04X ", raw_value);
-    } else {
-        printf("hex: %04X ", raw_value);
-    }
+    printf("hex: %04X ", accumulator & 0x7FFF);
 
     mt_setdefaultcolor();
 }
+
 
 
 void printDecodedCommand(int value) {
@@ -279,7 +279,7 @@ void printDecodedCommand(int value) {
 
 void in_out(int addresses[5]) {
     // Рисуем рамку для блока IN--OUT
-    bc_box(78, 19, 90, 26, WHITE, BLACK, "IN- -OUT", GREEN, WHITE);
+    bc_box(78, 19, 90, 26, WHITE, BLACK, "IN--OUT", GREEN, WHITE);
 
     // Перемещаем курсор в начальную позицию для вывода данных
     mt_gotoXY(20, 79);
@@ -347,10 +347,6 @@ void printBigCell(int bigchars[18][ARR_SIZE]) {
     
 }
 
-
-
-
-
 void inPlaceInput(int type) {
     int value = 0;
     int row, col;
@@ -406,44 +402,65 @@ void memorySave() {
     rk_mytermregime(1, 1, 1, 1, 0);
     
     read(STDIN_FILENO, filename, 127);
-    filename[strlen(filename)-1] = '\0';
-    
-    sc_memorySave(filename);
-    
+    filename[strcspn(filename, "\n")] = '\0'; // Убираем \n
+
+    sc_memorySave(filename); // Сохраняем память
+
+    // Добавляем сохранение аккумулятора в тот же файл
+    FILE *file = fopen(filename, "ab"); // Открываем в режиме добавления
+    if (file) {
+        fwrite(&accumulator, sizeof(accumulator), 1, file);
+        fclose(file);
+    } else {
+        sc_regSet(FLAG_MEMORY_ERROR, 1); // Если не удалось открыть
+    }
+
     rk_mytermrestore();
     mt_setcursorvisible(0);
     mt_gotoXY(1, 26);
     printf("                                        ");
     mt_gotoXY(27, 3);
-    printf("%*s", 50, " ");  // Заполняем 50 пробелами
+    printf("%*s", 50, " ");
 }
+
+
 
 void memoryLoad() {
     char filename[128] = {0};
     
     mt_gotoXY(29, 3);
     printf("Введите имя файла для загрузки: ");
-    
+
     mt_setcursorvisible(1);
     rk_mytermsave();
     rk_mytermregime(1, 1, 1, 1, 0);
-    
+
     read(STDIN_FILENO, filename, 127);
-    filename[strlen(filename)-1] = '\0';
-    
-    sc_memoryLoad(filename);
-    
+    filename[strcspn(filename, "\n")] = '\0';
+
+    sc_memoryLoad(filename);  // Загружаем память
+
+    // Загружаем аккумулятор из конца файла
+    FILE *file = fopen(filename, "rb");
+    if (file) {
+        // Переходим к последним 2 байтам
+        if (fseek(file, -sizeof(accumulator), SEEK_END) == 0) {
+            fread(&accumulator, sizeof(accumulator), 1, file);
+        }
+        fclose(file);
+    } else {
+        sc_regSet(FLAG_MEMORY_ERROR, 1); // Ошибка чтения
+    }
+
     rk_mytermrestore();
     mt_setcursorvisible(0);
     mt_gotoXY(1, 26);
     printf("                                        ");
-
-    // Очищаем строку с приглашением
     mt_gotoXY(29, 3);
-    printf("%*s", 50, " ");  // Заполняем 50 пробелами
-    
-    
+    printf("%*s", 50, " ");
 }
+
+
 
 void updateDisplay() {
     printMemoryHex();
@@ -458,6 +475,7 @@ void updateDisplay() {
     int addresses[5] = {0x00, 0x020, 0x039, 0x040, 0x057};
     in_out(addresses);
 }
+ 
 
 void handleInput() {
     enum keys key;
@@ -467,6 +485,7 @@ void handleInput() {
         case ESC:
             running = 0;
             break;
+
             case LEFT:
             if (selected % 10 == 0)
                 selected += (selected / 10 == 12) ? 7 : 9; // строка 12 — 8 ячеек, остальные — 10
@@ -510,16 +529,16 @@ void handleInput() {
                     selected = next;
             }
             break;
+
         case ENTER:
             inPlaceInput(INPUTCELL);
             break;
-        case F5:
+
+        case A:
             //inPlaceInput(INPUTACCUM);
             mt_gotoXY(27, 2);
             printf(WHITE_TEXT BLACK_BG "ввод аккумулятора:          ");  // Поле для ввода
             mt_gotoXY(27, 21);  // Курсор в середину поля
-            
-
             int new_value;
             if (rk_readvalue(&new_value, 10) == 0) {  // Ввод 4 hex-цифр
             accumulator = new_value & 0x7FFF;  // Обрезаем до 14 бит
@@ -527,10 +546,11 @@ void handleInput() {
             mt_gotoXY(27, 2);
             printf("%*s", 50, " ");
             break;
-        case F6:
+
+        case Q:
              // Ввод счетчика команд
             mt_gotoXY(27, 2);
-            printf(WHITE_TEXT BLACK_BG "Ввод счетчика команд (0-99): ");
+            printf(WHITE_TEXT BLACK_BG "Ввод счетчика команд (0-127): ");
             mt_gotoXY(27, 30);  // Позиция для ввода значения
             
             rk_mytermregime(1, 1, 1, 1, 1);  // Включаем режим ввода
@@ -564,11 +584,18 @@ void handleInput() {
             break;
         case I:
             sc_memoryInit();
+            sc_regSet(FLAG_OVERFLOW, 0);
+            sc_regSet(FLAG_DIVISION_BY_ZERO, 0);
+            sc_regSet(FLAG_MEMORY_ERROR, 0);
+            sc_regSet(FLAG_INVALID_COMMAND, 0);
+            sc_regSet(FLAG_IGNORE_CLOCK, 1);
+            accumulator = 0;
             break;
         default:
             break;
     }
 }
+
 
 int main() {
     // Инициализация
