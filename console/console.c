@@ -5,6 +5,7 @@
 #include <signal.h>
 #include <sys/io.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <time.h>
 #include "../include/myTerm.h"
 #include "../include/mySimpleComputer.h"
@@ -24,8 +25,9 @@
 
 int selected = 0;
 int running = 1;
+int interactive_mode = 1;
 extern int bigchars[18][2];
- int memory[MEMORY_SIZE];
+int memory[MEMORY_SIZE];
 int accumulator = 0;
 
 void loadFont() {
@@ -475,15 +477,19 @@ void updateDisplay() {
     int addresses[5] = {0x00, 0x020, 0x039, 0x040, 0x057};
     in_out(addresses);
 }
- 
 
 void handleInput() {
     enum keys key;
     if (rk_readkey(&key)) return;
     
     switch (key) {
-        case ESC:
-            running = 0;
+        case ESC: 
+            // Завершаем программу при нажатии ESC
+            running = 0;  // Останавливаем выполнение
+            stopTimer();  // Останавливаем таймер, если используется
+            drawInterface();  // Обновляем интерфейс
+            printf("\nЗавершение работы...\n");
+            exit(0);  // Завершаем программу
             break;
 
             case LEFT:
@@ -591,14 +597,166 @@ void handleInput() {
             sc_regSet(FLAG_IGNORE_CLOCK, 1);
             accumulator = 0;
             break;
+        case R:
+            if (interactive_mode) {
+                running = 1;
+                interactive_mode = 0;
+                startTimer(); // запускаем таймер: модель начнёт исполняться сама
+            }
+            break;
+        case t:
+            if (interactive_mode) {
+                CU();             // Один шаг
+                drawInterface();  // Обновляем интерфейс
+            }
+            break;                
         default:
             break;
     }
 }
 
+void CU() {
+    int value, sign, command, operand;
+
+    int ic;
+    sc_icounterGet(&ic);
+    printf("CU: IC=%d\n", ic);
+
+    if (sc_memoryGet(ic, &value) != 0) {
+        sc_regSet(FLAG_MEMORY_ERROR, 1);
+        return;
+    }
+
+    printf("Read value = %04X from memory[%d]\n", value, ic);
+
+    if (sc_commandDecode(value, &sign, &command, &operand) != 0) {
+        sc_regSet(FLAG_INVALID_COMMAND, 1);
+        sc_icounterAdd(1);
+        return;
+    }
+
+    printf("Decoded command = %02X, operand = %02X\n", command, operand);
+
+    if (ALU(command, operand) == -1) {
+        sc_regSet(FLAG_INVALID_COMMAND, 1);
+    }
+
+    int next_ic;
+    sc_icounterGet(&next_ic);
+    int addresses[5] = { next_ic, -1, -1, -1, -1 };
+    in_out(addresses);
+
+    drawInterface();
+}
+
+
+
+int ALU(int command, int operand) {
+    if (operand < 0 || operand >= MEMORY_SIZE) {
+        sc_regSet(FLAG_MEMORY_ERROR, 1);
+        return -1;
+    }
+
+    int value, ic;
+    switch (command) {
+        case 0x28: // JUMP
+            sc_icounterSet(operand);
+            break;
+
+        case 0x29: // JNEG
+            if (accumulator < 0)
+                sc_icounterSet(operand);
+            else
+                sc_icounterAdd(1);
+            break;
+
+        case 0x2A: // JZ
+            if (accumulator == 0)
+                sc_icounterSet(operand);
+            else
+                sc_icounterAdd(1);
+            break;
+
+        case 0x2B: // HALT
+            running = 0;
+            interactive_mode = 1;
+            stopTimer();
+            break;
+
+        case 0x34: // AND
+            if (sc_memoryGet(operand, &value) != 0) {
+                sc_regSet(FLAG_MEMORY_ERROR, 1);
+                return -1;
+            }
+            accumulator &= value;
+            sc_icounterAdd(1);
+            break;
+
+        case 0x35: // OR
+            if (sc_memoryGet(operand, &value) != 0) {
+                sc_regSet(FLAG_MEMORY_ERROR, 1);
+                return -1;
+            }
+            accumulator |= value;
+            sc_icounterAdd(1);
+            break;
+
+        default:
+            sc_regSet(FLAG_INVALID_COMMAND, 1);
+            return -1;
+    }
+
+    return 0;
+}
+
+
+void IRC(int signum) {
+    if (signum == SIGALRM && running) {
+        int ic;
+        sc_icounterGet(&ic);
+
+        if (ic < 0 || ic >= MEMORY_SIZE) {
+            sc_regSet(FLAG_MEMORY_ERROR, 1);
+            running = 0;
+            interactive_mode = 1;
+            stopTimer();
+            return;
+        }
+
+        CU();                // Выполняем шаг (внутри уже всё работает через sc_icounter)
+        drawInterface();     // Отображаем обновлённое состояние
+    } else if (signum == SIGUSR1) {
+        accumulator = 0;
+        sc_icounterSet(0);         // <-- корректный способ обнулить instruction_counter
+        sc_memoryInit();
+        sc_regInit();
+        running = 0;
+        interactive_mode = 1;
+        stopTimer();
+        drawInterface();
+    }
+}
+
+
+
+void startTimer() {
+    signal(SIGALRM, IRC);  
+
+    struct itimerval timer;
+    timer.it_interval.tv_sec = 0;
+    timer.it_interval.tv_usec = 500000; 
+    timer.it_value = timer.it_interval;
+
+    setitimer(ITIMER_REAL, &timer, NULL); 
+}
+
+void stopTimer() {
+    struct itimerval timer = {0}; 
+    setitimer(ITIMER_REAL, &timer, NULL);
+}
+
 
 int main() {
-    // Инициализация
     sc_memoryInit();
     sc_regInit();
     sc_accumulatorInit();
@@ -607,22 +765,32 @@ int main() {
     initMemory(MEMORY_MAX_SIZE);
     drawInterface();
 
-    // Настройка терминала
     rk_mytermregime(0, 1, 1, 0, 0);
     mt_setcursorvisible(0);
+
+
     sc_regSet(FLAG_IGNORE_CLOCK, 1);
-    sc_regSet(FLAG_INVALID_COMMAND, 1); 
-    // Главный цикл
-    while (running) {
-        updateDisplay();
-        handleInput();
-        usleep(10000);
+    sc_regSet(FLAG_INVALID_COMMAND, 1);
+
+    interactive_mode = 1;
+    running = 0;
+    signal(SIGALRM, IRC);
+    signal(SIGUSR1, IRC);
+    while (1) {
+        if (interactive_mode) {
+            updateDisplay();
+            handleInput();
+            usleep(10000);
+        } else {
+            pause(); // Ждем сигнала
+        }
     }
     
-    // Восстановление терминала
+
     rk_mytermregime(1, 1, 1, 1, 0);
     mt_setcursorvisible(1);
     mt_clrscr();
-    
+
     return 0;
 }
+

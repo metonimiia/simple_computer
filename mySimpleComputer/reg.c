@@ -1,6 +1,6 @@
 #include "../include/mySimpleComputer.h"
 static int accumulator = 0;
-static int instruction_counter = 0;
+int instruction_counter = 0;
 static int flag_register = 0;
 
 int
@@ -97,4 +97,10 @@ sc_icounterGet (int *value)
     }
   *value = instruction_counter;
   return 0;
+}
+void sc_icounterAdd(int value) {
+  instruction_counter += value;
+  if (instruction_counter >= 128) {
+      instruction_counter = 0;  // Переполнение, если счетчик вышел за пределы
+  }
 }

@@ -1,11 +1,14 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <signal.h>
+#include <sys/time.h>
 #include "../include/myTerm.h"
 // Память
 #define MEMORY_SIZE 128
 #define MEMORY_MAX_SIZE MEMORY_SIZE
 extern int memory[MEMORY_SIZE];
+extern int instruction_counter;
 
 //Рамки
 #define BOXCHAR_REC "a"
@@ -50,6 +53,8 @@ int sc_icounterGet (int *value);
 int sc_commandEncode (int sign, int command, int operand, int *value);
 int sc_commandDecode (int value, int *sign, int *command, int *operand);
 int sc_commandValidate (int command);
+int is_valid_command(int command);
+int ALU(int command, int operand);
 
 void printCell(int address, enum colors fg, enum colors bg);
 void printTerm(int address, int input);
@@ -63,3 +68,6 @@ void printMemoryHex(void);
 void printEditableCell(void);
 void printCommandPanel(void);
 void in_out(int addresses[5]);
+void startTimer(void);
+void stopTimer(void);
+void CU(void);
