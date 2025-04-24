@@ -67,7 +67,7 @@ void printCounters (void);
 void printMemoryHex(void);
 void printEditableCell(void);
 void printCommandPanel(void);
-void in_out(int addresses[5]);
+void in_out();
 void startTimer(void);
 void stopTimer(void);
 void CU(void);

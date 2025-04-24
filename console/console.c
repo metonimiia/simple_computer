@@ -29,6 +29,7 @@ int interactive_mode = 1;
 extern int bigchars[18][2];
 int memory[MEMORY_SIZE];
 int accumulator = 0;
+int last_addresses[5] = {0x00, 0x01, 0x02, 0x03, 0x04};
 
 void loadFont() {
     FILE *f = fopen("font.bin", "rb");
@@ -280,13 +281,9 @@ void printDecodedCommand(int value) {
 }
 
 void in_out(int addresses[5]) {
-    // Рисуем рамку для блока IN--OUT
     bc_box(78, 19, 90, 26, WHITE, BLACK, "IN--OUT", GREEN, WHITE);
-
-    // Перемещаем курсор в начальную позицию для вывода данных
     mt_gotoXY(20, 79);
 
-    // Выводим адреса и значения
     for (int i = 0; i < 5; i++) {
         int address = addresses[i];
         if (address < 0 || address >= MEMORY_SIZE) {
@@ -297,13 +294,17 @@ void in_out(int addresses[5]) {
         int16_t value = (int16_t)(memory[address] & 0xFFFF);
         char sign = (value & 0x8000) ? '-' : '+';
 
-        // Выводим левую границу и данные
         printf(BLACK_BG "%02X> %c%04X " RESET_COLORS "\n",
                address, sign, value & 0x7FFF);
 
-        // Перемещаем курсор на следующую строку
         mt_gotoXY(20 + i + 1, 79);
     }
+}
+void addAddressToHistory(int address) {
+    for (int i = 0; i < 4; ++i) {
+        last_addresses[i] = last_addresses[i + 1];
+    }
+    last_addresses[4] = address;
 }
 
 void printBigCell(int bigchars[18][ARR_SIZE]) {
@@ -425,8 +426,6 @@ void memorySave() {
     printf("%*s", 50, " ");
 }
 
-
-
 void memoryLoad() {
     char filename[128] = {0};
     
@@ -462,8 +461,6 @@ void memoryLoad() {
     printf("%*s", 50, " ");
 }
 
-
-
 void updateDisplay() {
     printMemoryHex();
     printEditableCell();
@@ -472,10 +469,9 @@ void updateDisplay() {
     printFlags();
     printCommandPanel();
     printBigCell(bigchars);
-    
-    
-    int addresses[5] = {0x00, 0x020, 0x039, 0x040, 0x057};
-    in_out(addresses);
+
+    // Используем последние 5 адресов
+    in_out(last_addresses);
 }
 
 void handleInput() {
@@ -598,12 +594,8 @@ void handleInput() {
             accumulator = 0;
             break;
         case R:
-            if (interactive_mode) {
-                running = 1;
-                interactive_mode = 0;
-                startTimer(); // запускаем таймер: модель начнёт исполняться сама
-            }
-            break;
+            CU();  // Выполняем 1 такт работы
+        break;
         case t:
             if (interactive_mode) {
                 CU();             // Один шаг
@@ -617,39 +609,47 @@ void handleInput() {
 
 void CU() {
     int value, sign, command, operand;
-
     int ic;
     sc_icounterGet(&ic);
-    printf("CU: IC=%d\n", ic);
+
+    addAddressToHistory(ic); // Запоминаем текущий адрес IC
 
     if (sc_memoryGet(ic, &value) != 0) {
         sc_regSet(FLAG_MEMORY_ERROR, 1);
         return;
     }
 
-    printf("Read value = %04X from memory[%d]\n", value, ic);
-
     if (sc_commandDecode(value, &sign, &command, &operand) != 0) {
         sc_regSet(FLAG_INVALID_COMMAND, 1);
-        sc_icounterAdd(1);
+        sc_icounterAdd(1); // даже если ошибка — идём дальше
         return;
     }
 
-    printf("Decoded command = %02X, operand = %02X\n", command, operand);
+    // Если команда не JUMP/JNEG/JZ/HALT — идём к следующей ячейке
+    int jump_or_halt = (command == 0x28 || command == 0x29 || command == 0x2A || command == 0x2B);
 
     if (ALU(command, operand) == -1) {
         sc_regSet(FLAG_INVALID_COMMAND, 1);
     }
 
-    int next_ic;
-    sc_icounterGet(&next_ic);
-    int addresses[5] = { next_ic, -1, -1, -1, -1 };
-    in_out(addresses);
+    if (!jump_or_halt) {
+        sc_icounterAdd(1);
+    }
+
+    // Перемещаем курсор (selected) тоже
+    if (selected == 127) {
+        selected = 0;
+    } else {
+        int next = selected + 1;
+        if (selected / 10 == 11 && next / 10 == 12 && next % 10 >= 8) {
+            selected = 0;
+        } else {
+            selected = next;
+        }
+    }
 
     drawInterface();
 }
-
-
 
 int ALU(int command, int operand) {
     if (operand < 0 || operand >= MEMORY_SIZE) {
@@ -657,7 +657,8 @@ int ALU(int command, int operand) {
         return -1;
     }
 
-    int value, ic;
+    int value;
+
     switch (command) {
         case 0x28: // JUMP
             sc_icounterSet(operand);
@@ -710,6 +711,7 @@ int ALU(int command, int operand) {
 }
 
 
+
 void IRC(int signum) {
     if (signum == SIGALRM && running) {
         int ic;
@@ -720,14 +722,14 @@ void IRC(int signum) {
             running = 0;
             interactive_mode = 1;
             stopTimer();
+            drawInterface();
             return;
         }
 
-        CU();                // Выполняем шаг (внутри уже всё работает через sc_icounter)
-        drawInterface();     // Отображаем обновлённое состояние
+        CU(); // уже проверяет пределы
     } else if (signum == SIGUSR1) {
         accumulator = 0;
-        sc_icounterSet(0);         // <-- корректный способ обнулить instruction_counter
+        sc_icounterSet(0);
         sc_memoryInit();
         sc_regInit();
         running = 0;
@@ -736,6 +738,7 @@ void IRC(int signum) {
         drawInterface();
     }
 }
+
 
 
 
