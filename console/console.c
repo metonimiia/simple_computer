@@ -266,14 +266,13 @@ void addAddressToHistory(int address) {
     // Проверяем, что адрес валидный
     if (address < 0 || address >= MEMORY_SIZE) return;
 
-    // Если адрес уже есть в истории, не добавляем его снова
-    for (int i = 0; i < 5; i++) {
-        if (last_changed_addresses[i] == address) return;
+    // Сдвигаем старые записи вниз (освобождаем место для нового)
+    for (int i = 4; i > 0; i--) {
+        last_changed_addresses[i] = last_changed_addresses[i - 1];
     }
 
-    // Добавляем адрес в историю (кольцевой буфер)
-    last_changed_addresses[last_changed_index] = address;
-    last_changed_index = (last_changed_index + 1) % 5;
+    // Добавляем новый адрес в начало
+    last_changed_addresses[0] = address;
 }
 
 void in_out() {
@@ -283,7 +282,7 @@ void in_out() {
         int address = last_changed_addresses[i];
         mt_gotoXY(21 + i, 79);  // y=21+i, x=79 (внутри рамки)
 
-        if (address == -1) {  // Если ячейка не изменялась
+        if (address == -1) {
             printf(BLACK_BG "--: ---- " RESET_COLORS);
             continue;
         }
