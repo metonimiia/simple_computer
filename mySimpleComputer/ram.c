@@ -21,6 +21,7 @@ int sc_memorySet(int address, int value)
         return -1;
 
     memory[address] = value; // сохраняем значение как есть, включая бит 14
+    addAddressToHistory(address);
     return 0;
 }
 
@@ -32,6 +33,7 @@ int sc_memoryGet(int address, int *value)
         return -1;
 
     *value = memory[address];
+    
     return 0;
 }
 

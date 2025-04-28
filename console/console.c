@@ -78,7 +78,7 @@ void initMemory(int count) {
 
 }
 
-
+int T= 0;
 
 void printCounters() {
     bc_box(73, 7, 100, 4, WHITE, BLACK, "Счетчик команд", RED, BLACK);
@@ -88,7 +88,7 @@ void printCounters() {
     sc_icounterGet(&ic);
 
     printf(WHITE_TEXT BLACK_BG);
-    printf("T:%02d          IC:%04X\n", auto_run ? 00 : 00, ic);
+    printf("T:%02d          IC:%04X\n", auto_run ? 00 : T, ic);
     mt_setdefaultcolor();
 }
 
@@ -188,10 +188,21 @@ void printCommandPanel() {
 }
 
 void printFlags() {
+    for (int addr = 0; addr < MEMORY_SIZE; addr++) {
+        int value;
+        sc_memoryGet(addr, &value);
+        int sign, command, operand;
+        if (sc_commandDecode(value, &sign, &command, &operand) == 0) {
+            if (!is_valid_command(command)) {
+                sc_regSet(FLAG_INVALID_COMMAND, 1);
+                break;
+            }
+        }
+    }
     bc_box(100, 1, 128, 4, WHITE, BLACK, "Регистр флагов", RED, BLACK);
     mt_gotoXY(2, 104);
 
-    int p, zero, m, t, e;
+    int p, zero, m = 0, t, e;
     sc_regGet(FLAG_OVERFLOW, &p);
     sc_regGet(FLAG_DIVISION_BY_ZERO, &zero);
     sc_regGet(FLAG_MEMORY_ERROR, &m);
@@ -203,6 +214,32 @@ void printFlags() {
            p ? 'P' : '_', zero ? '0' : '_', m ? 'M' : '_', t ? 'T' : '_', e ? 'E' : '_');
     mt_setdefaultcolor();
 }
+
+
+int is_valid_command(int command) {
+    // Список допустимых команд
+    const int valid_commands[] = {
+        0x00, 0x01,
+        0x0A, 0x0B, 0x14, 0x15, 0x1E, 0x1F,
+        0x20, 0x21, 0x28, 0x29, 0x2A, 0x2B,
+        0x33, 0x34, 0x35, 0x36, 0x37, 0x38,
+        0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E,
+        0x3F, 0x40, 0x41, 0x42, 0x43, 0x44,
+        0x45, 0x46, 0x47, 0x48, 0x49, 0x4A,
+        0x4B, 0x4C
+    };
+    const int num_valid = sizeof(valid_commands) / sizeof(valid_commands[0]);
+
+    // Проверяем, есть ли команда в списке допустимых
+    for (int i = 0; i < num_valid; i++) {
+        if (command == valid_commands[i]) {
+            return 1;
+        }
+    }
+    
+    return 0;
+}
+
 
 // Функция для отображения аккумулятора
 void printAccumulator() {
@@ -222,31 +259,48 @@ void printAccumulator() {
     mt_setdefaultcolor();
 }
 
-
-void in_out(int addresses[5]) {
-    bc_box(78, 19, 90, 26, WHITE, BLACK, "IN--OUT", GREEN, WHITE);
-    mt_gotoXY(20, 79);
-    printf("%s", io_buffer);
-    
-    for (int i = 0; i < 5; i++) {
-        int address = addresses[i];
-        if (address < 0 || address >= MEMORY_SIZE) continue;
-
-        int16_t value = (int16_t)(memory[address] & 0xFFFF);
-        char sign = (value & 0x8000) ? '-' : '+';
-
-        mt_gotoXY(21 + i, 79);
-        printf(BLACK_BG "%02X> %c%04X " RESET_COLORS, 
-               address, sign, value & 0x7FFF);
-    }
-}
+int last_changed_addresses[5] = {-1, -1, -1, -1, -1};  // Изначально пусто
+int last_changed_index = 0;  // Текущая позиция для записи
 
 void addAddressToHistory(int address) {
-    for (int i = 0; i < 4; ++i) {
-        last_addresses[i] = last_addresses[i + 1];
+    // Проверяем, что адрес валидный
+    if (address < 0 || address >= MEMORY_SIZE) return;
+
+    // Если адрес уже есть в истории, не добавляем его снова
+    for (int i = 0; i < 5; i++) {
+        if (last_changed_addresses[i] == address) return;
     }
-    last_addresses[4] = address;
+
+    // Добавляем адрес в историю (кольцевой буфер)
+    last_changed_addresses[last_changed_index] = address;
+    last_changed_index = (last_changed_index + 1) % 5;
 }
+
+void in_out() {
+    bc_box(78, 19, 90, 26, WHITE, BLACK, "IN--OUT", GREEN, WHITE);
+
+    for (int i = 0; i < 5; i++) {
+        int address = last_changed_addresses[i];
+        mt_gotoXY(21 + i, 79);  // y=21+i, x=79 (внутри рамки)
+
+        if (address == -1) {  // Если ячейка не изменялась
+            printf(BLACK_BG "--: ---- " RESET_COLORS);
+            continue;
+        }
+
+        int value = memory[address];
+        int sign = (value >> 14) & 1;
+        int command = (value >> 7) & 0x7F;
+        int operand = value & 0x7F;
+
+        printf(BLACK_BG "%02d> %c%02X%02X " RESET_COLORS, 
+               address, 
+               sign ? '-' : '+', 
+               command, 
+               operand);
+    }
+}
+
 
 void printBigCell(int bigchars[18][2]) {
     int value = 0, sign = 0, command = 0, operand = 0;
@@ -301,6 +355,7 @@ void inPlaceInput(int type) {
 
     if (rk_readvalue(&value, 10)) {
         mt_setcursorvisible(0);
+        sc_regSet(FLAG_OVERFLOW, 0);
         return;
     }
 
@@ -310,6 +365,7 @@ void inPlaceInput(int type) {
     
     mt_setcursorvisible(0);
 }
+
 
 void memorySave() {
     char filename[128] = {0};
@@ -379,7 +435,7 @@ void updateDisplay() {
     printFlags();
     printCommandPanel();
     printBigCell(bigchars);
-    in_out(last_addresses);
+    in_out();
 }
 
 int ALU(int command, int operand) {
@@ -481,7 +537,7 @@ void CU() {
     int ic;
     sc_icounterGet(&ic);
 
-    addAddressToHistory(ic);
+    //addAddressToHistory(ic);
 
     if (sc_memoryGet(ic, &value) != 0) {
         sc_regSet(FLAG_MEMORY_ERROR, 1);
@@ -498,9 +554,9 @@ void CU() {
         return;
     }
 
-    if (ALU(command, operand) == -1) {
-        sc_regSet(FLAG_INVALID_COMMAND, 1);
-    }
+    // if (ALU(command, operand) == -1) {
+    //     sc_regSet(FLAG_INVALID_COMMAND, 1);
+    // }
 
     if (command != 0x28 && command != 0x29 && command != 0x2A && 
         command != 0x37 && command != 0x38 && command != 0x39 &&
@@ -627,22 +683,28 @@ void handleInput() {
             break;
             
         case I:
-            sc_memoryInit();
-            sc_regInit();
+        sc_memoryInit();
+        sc_regSet(FLAG_OVERFLOW, 0);
+        sc_regSet(FLAG_DIVISION_BY_ZERO, 0);
+        sc_regSet(FLAG_MEMORY_ERROR, 0);
+        sc_regSet(FLAG_INVALID_COMMAND, 0);
+        sc_regSet(FLAG_IGNORE_CLOCK, 1);
             accumulator = 0;
             sc_icounterSet(0);
             selected = 0;
             auto_run = 0;
             running = 1;
-            memset(io_buffer, 0, sizeof(io_buffer));
+            //memset(io_buffer, 0, sizeof(io_buffer));
             break;
             
         case R:
             auto_run = !auto_run;
             if (auto_run) {
                 running = 1;
+                sc_regSet(FLAG_IGNORE_CLOCK,0);
                 startTimer();
             } else {
+                sc_regSet(FLAG_IGNORE_CLOCK,1);
                 stopTimer();
             }
             break;
