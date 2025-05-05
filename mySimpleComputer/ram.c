@@ -20,7 +20,8 @@ int sc_memorySet(int address, int value)
     if ((value & ~0x7FFF) && !(value & 0x4000))  // если установлены биты выше 14 и знак не выставлен — ошибка
         return -1;
 
-    memory[address] = value; // сохраняем значение как есть, включая бит 14
+    memory[address] = value;
+    update_cache(address, value); // сохраняем значение как есть, включая бит 14
     addAddressToHistory(address);
     return 0;
 }

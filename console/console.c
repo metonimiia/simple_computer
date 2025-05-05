@@ -22,6 +22,16 @@
 #define WHITE_TEXT "\x1b[37m"
 #define BLACK_BG "\x1b[40m"
 #define RESET_COLORS "\x1b[0m"
+#define MEMORY_ROWS 10
+#define MEMORY_COLS 10
+
+typedef struct {
+    int valid[MEMORY_ROWS]; // 1, если строка изменена
+    int data[MEMORY_ROWS][MEMORY_COLS];
+} L1Cache;
+
+L1Cache cache;
+
 
 int selected = 0;
 int running = 1;
@@ -74,6 +84,7 @@ void initMemory(int count) {
         }
 
         sc_memorySet(i, value);
+        update_cache(i, value);
     }
 
 }
@@ -94,8 +105,8 @@ void printCounters() {
 
 void drawInterface() {
     mt_clrscr();
-    bc_box(1, 19, 78, 26, WHITE, BLACK, "Кэш-память", GREEN, WHITE);
-    bc_box(90, 19, 128, 26, WHITE, BLACK, "Клавиши", GREEN, WHITE);
+    //bc_box(1, 19, 78, 26, WHITE, BLACK, "Кэш-память", GREEN, WHITE);
+    bc_box(93, 19, 128, 26, WHITE, BLACK, "Клавиши", GREEN, WHITE);
     
     mt_gotoXY(20, 95);
     printf("l - load  s - save i - reset");
@@ -107,8 +118,7 @@ void drawInterface() {
     printf("F5 - accumulator");
     mt_gotoXY(24, 95);
     printf("F6 - instruction counter");
-    mt_gotoXY(25, 95);
-    printf("Auto: %s", auto_run ? "ON " : "OFF");
+    
 }
 
 void printMemoryHex() {
@@ -267,7 +277,7 @@ void addAddressToHistory(int address) {
     if (address < 0 || address >= MEMORY_SIZE) return;
 
     // Сдвигаем старые записи вниз (освобождаем место для нового)
-    for (int i = 4; i > 0; i--) {
+    for (int i = 5; i > 0; i--) {
         last_changed_addresses[i] = last_changed_addresses[i - 1];
     }
 
@@ -276,14 +286,14 @@ void addAddressToHistory(int address) {
 }
 
 void in_out() {
-    bc_box(78, 19, 90, 26, WHITE, BLACK, "IN--OUT", GREEN, WHITE);
+    bc_box(79, 19, 93, 26, WHITE, BLACK, "IN--OUT", GREEN, WHITE);
 
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 6; i++) {
         int address = last_changed_addresses[i];
-        mt_gotoXY(21 + i, 79);  // y=21+i, x=79 (внутри рамки)
+        mt_gotoXY(20 + i, 80);  // y=21+i, x=79 (внутри рамки)
 
         if (address == -1) {
-            printf(BLACK_BG "--: ---- " RESET_COLORS);
+            printf(BLACK_BG "         " RESET_COLORS);
             continue;
         }
 
@@ -428,6 +438,7 @@ void memoryLoad() {
 
 void updateDisplay() {
     printMemoryHex();
+    printCache();
     printEditableCell();
     printAccumulator();
     printCounters();
@@ -482,17 +493,12 @@ int ALU(int command, int operand) {
             
         // Операции перехода
         case 0x28: // JUMP
-        if (operand < 0 || operand >= MEMORY_SIZE) {
-            sc_regSet(FLAG_MEMORY_ERROR, 1);
-            return -1;
-        }
-        
-        // Устанавливаем новый счётчик команд (десятичное значение)
-        sc_icounterSet(operand);
-        
-        // Обновляем выделенную ячейку в интерфейсе
-        selected = operand;
-        break;
+            // Устанавливаем новый счетчик команд
+            sc_icounterSet(operand);
+            // Обязательно обновляем selected
+            selected = operand;
+            // Не увеличиваем IC здесь - JUMP перезаписывает его полностью
+            return 0;
             
         case 0x29: // JNEG
             if (accumulator & 0x4000) // Проверка знака
@@ -520,6 +526,7 @@ int ALU(int command, int operand) {
             running = 0;
             auto_run = 0;
             sprintf(io_buffer, "HALT at %04X", selected);
+            sc_regSet(FLAG_IGNORE_CLOCK, 1);
             break;
             
         default:
@@ -536,33 +543,26 @@ void CU() {
     int ic;
     sc_icounterGet(&ic);
 
-    //addAddressToHistory(ic);
-
     if (sc_memoryGet(ic, &value) != 0) {
         sc_regSet(FLAG_MEMORY_ERROR, 1);
-        auto_run = 0;
-        stopTimer();
         return;
     }
 
     if (sc_commandDecode(value, &sign, &command, &operand) != 0) {
         sc_regSet(FLAG_INVALID_COMMAND, 1);
         sc_icounterAdd(1);
-        selected = (ic + 1) % MEMORY_SIZE;
-        updateDisplay();
         return;
     }
 
-    // if (ALU(command, operand) == -1) {
-    //     sc_regSet(FLAG_INVALID_COMMAND, 1);
-    // }
+    // Выполняем команду
+    ALU(command, operand);
 
-    if (command != 0x28 && command != 0x29 && command != 0x2A && 
-        command != 0x37 && command != 0x38 && command != 0x39 &&
-        command != 0x3A && command != 0x3B) {
+    // Для всех команд, кроме переходов, увеличиваем IC
+    if (command != 0x28 && command != 0x29 && command != 0x2A) {
         sc_icounterAdd(1);
     }
 
+    // Всегда синхронизируем выделенную ячейку с IC
     sc_icounterGet(&selected);
     updateDisplay();
 }
@@ -614,18 +614,22 @@ void handleInput() {
 
         case LEFT:
             selected = (selected == 0) ? MEMORY_SIZE - 1 : selected - 1;
+            sc_icounterSet(selected);
             break;
             
         case RIGHT:
             selected = (selected == MEMORY_SIZE - 1) ? 0 : selected + 1;
+            sc_icounterSet(selected);
             break;
             
         case UP:
             selected = (selected < 10) ? MEMORY_SIZE - (10 - selected) : selected - 10;
+            sc_icounterSet(selected);
             break;
             
         case DOWN:
             selected = (selected >= MEMORY_SIZE - 10) ? (selected % 10) : selected + 10;
+            sc_icounterSet(selected);
             break;
             
         case ENTER:
@@ -675,27 +679,34 @@ void handleInput() {
             break;
         case L:
             memoryLoad();
+            cache_init();
+
             break;
             
         case S:
             memorySave();
             break;
             
-        case I:
-        sc_memoryInit();
-        sc_regSet(FLAG_OVERFLOW, 0);
-        sc_regSet(FLAG_DIVISION_BY_ZERO, 0);
-        sc_regSet(FLAG_MEMORY_ERROR, 0);
-        sc_regSet(FLAG_INVALID_COMMAND, 0);
-        sc_regSet(FLAG_IGNORE_CLOCK, 1);
+            case I:
+            sc_memoryInit();
+            sc_regSet(FLAG_OVERFLOW, 0);
+            sc_regSet(FLAG_DIVISION_BY_ZERO, 0);
+            sc_regSet(FLAG_MEMORY_ERROR, 0);
+            sc_regSet(FLAG_INVALID_COMMAND, 0);
+            sc_regSet(FLAG_IGNORE_CLOCK, 1);
             accumulator = 0;
             sc_icounterSet(0);
             selected = 0;
             auto_run = 0;
             running = 1;
-            //memset(io_buffer, 0, sizeof(io_buffer));
+            cache_init();
+
+        
+            // Очищаем историю изменений (IN-OUT)
+            for (int i = 0; i < 5; i++) {
+                last_changed_addresses[i] = -1;
+            }
             break;
-            
         case R:
             auto_run = !auto_run;
             if (auto_run) {
@@ -720,6 +731,88 @@ void handleInput() {
     updateDisplay();
 }
 
+void setCurrentCell(int addr) {
+    if (addr < 0 || addr >= MEMORY_SIZE) return;
+    selected = addr;
+    sc_icounterSet(addr);
+    updateDisplay();
+}
+
+#define CACHE_HISTORY_SIZE 5
+int last_changed_rows[CACHE_HISTORY_SIZE] = { -1, -1, -1, -1, -1 };
+
+void cache_init() {
+    for (int i = 0; i < MEMORY_ROWS; i++) {
+        cache.valid[i] = 0;
+        for (int j = 0; j < MEMORY_COLS; j++) {
+            cache.data[i][j] = 0;
+        }
+    }
+
+    for (int i = 0; i < CACHE_HISTORY_SIZE; i++) {
+        last_changed_rows[i] = -1;
+    }
+}
+
+void update_cache(int address, int value) {
+    int row = address / MEMORY_COLS;
+    int col = address % MEMORY_COLS;
+
+    cache.data[row][col] = value;
+    cache.valid[row] = 1;
+
+    // Проверка: уже в истории?
+    if (last_changed_rows[0] == row) return;
+    for (int i = 1; i < CACHE_HISTORY_SIZE; i++) {
+        if (last_changed_rows[i] == row) {
+            // Сдвигаем всё выше
+            for (int j = i; j > 0; j--) {
+                last_changed_rows[j] = last_changed_rows[j - 1];
+            }
+            last_changed_rows[0] = row;
+            return;
+        }
+    }
+
+    // Новый элемент: сдвинуть всё и вставить
+    for (int i = CACHE_HISTORY_SIZE - 1; i > 0; i--) {
+        last_changed_rows[i] = last_changed_rows[i - 1];
+    }
+    last_changed_rows[0] = row;
+}
+
+
+void printCache() {
+    // Очистка
+    for (int y = 20; y <= 25; y++) {
+        mt_gotoXY(y, 1);
+        printf("%-77s", "");
+    }
+
+    // Рамка
+    bc_box(1, 19, 79, 26, WHITE, BLACK, "Кэш-память", GREEN, WHITE);
+
+    // История строк
+    for (int i = 0; i < CACHE_HISTORY_SIZE; i++) {
+        int row = last_changed_rows[i];
+        if (row == -1 || !cache.valid[row]) continue;
+
+        mt_gotoXY(20 + i, 2);
+        printf(" %2d0: ", row);
+
+        for (int col = 0; col < 10; col++) {
+            int value = cache.data[row][col];
+
+            int sign = (value >> 14) & 0x1;
+            int opcode = (value >> 7) & 0x7F;
+            int operand = value & 0x7F;
+
+            printf("%c%02X%02X  ", sign ? '-' : '+', opcode, operand);
+        }
+    }
+}
+
+
 int main() {
     sc_memoryInit();
     sc_regInit();
@@ -733,6 +826,7 @@ int main() {
 
     signal(SIGALRM, IRC);
     signal(SIGUSR1, IRC);
+    cache_init();
     
     while (1) {
         drawInterface();
