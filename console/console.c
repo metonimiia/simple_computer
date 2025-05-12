@@ -99,7 +99,7 @@ void printCounters() {
     sc_icounterGet(&ic);
 
     printf(WHITE_TEXT BLACK_BG);
-    printf("T:%02d          IC:%04X\n", auto_run ? 00 : T, ic);
+    printf("T:%02d          IC:%04X\n", auto_run ? T : T, ic);
     mt_setdefaultcolor();
 }
 
@@ -459,6 +459,95 @@ int ALU(int command, int operand) {
     int p=0x1;
 
     switch (command) {
+
+        case 0x00://NOP
+            break;
+    
+        case 0x01://CPUINFO
+        {
+            mt_gotoXY(26,1);
+            printf("Овчаров, Мелентьев, Провкин, ИА-332");
+            fflush(stdout);
+            break;
+        }
+
+        case 0x0A://WRITE
+        {
+            mt_gotoXY(27, 1);
+            printf("Введите значение для ячейки %02d: ", operand);
+            fflush(stdout);
+            
+            int input_val;
+            if (rk_readvalue(&input_val, 10) == 0) {
+                sc_memorySet(operand, input_val & 0x7FFF);
+                update_cache(operand, input_val);
+            }
+            break;
+        }
+
+        case 0x0B://READ
+        {
+            mt_gotoXY(27, 1);
+            printf("Ячейка %02d: %04X          ", operand, value & 0x7FFF);
+            fflush(stdout);
+            break;
+        }
+
+        case 0x14://LOAD
+        {
+            accumulator = value & 0x7FFF;
+            break;
+        }
+
+        case 0x15://STORE
+        {
+            sc_memorySet(operand, accumulator);
+            update_cache(operand, accumulator);
+            break;
+        }
+
+        case 0x1E://ADD
+        {
+            int result = accumulator + value;
+            if (result > 0x7FFF || result < -0x7FFF) {
+                sc_regSet(FLAG_OVERFLOW, 1);
+                return -1;
+            }
+            accumulator = result & 0x7FFF;
+            break;
+        }
+        
+        case 0x1F://SUB
+        {
+            int result = accumulator - value;
+            if (result > 0x7FFF || result < -0x7FFF) {
+                sc_regSet(FLAG_OVERFLOW, 1);
+                return -1;
+            }
+            accumulator = result & 0x7FFF;
+            break;
+        }
+        
+        case 0x20://DIVIDE
+        {
+            if (value == 0) {
+                sc_regSet(FLAG_DIVISION_BY_ZERO, 1);
+                return -1;
+            }
+            accumulator /= value;
+            break;
+        }
+
+        case 0x21://MUL
+        {
+            int result = accumulator * value;
+            if (result > 0x7FFF || result < -0x7FFF) {
+                sc_regSet(FLAG_OVERFLOW, 1);
+                return -1;
+            }
+            accumulator = result & 0x7FFF;
+            break;
+        }
           
         // Логические операции   
         case 0x34: // AND
@@ -525,8 +614,8 @@ int ALU(int command, int operand) {
         case 0x2B: // HALT
             running = 0;
             auto_run = 0;
-            sprintf(io_buffer, "HALT at %04X", selected);
             sc_regSet(FLAG_IGNORE_CLOCK, 1);
+            sprintf(io_buffer, "HALT at %04X", selected);
             break;
             
         default:
@@ -539,26 +628,25 @@ int ALU(int command, int operand) {
 void CU() {
     if (!running) return;
     
-    int value, sign, command, operand;
     int ic;
     sc_icounterGet(&ic);
-
+    int value;
+    int sign, command, operand; // Объявляем переменные здесь
+    
     if (sc_memoryGet(ic, &value) != 0) {
         sc_regSet(FLAG_MEMORY_ERROR, 1);
         return;
     }
 
-    if (sc_commandDecode(value, &sign, &command, &operand) != 0) {
-        sc_regSet(FLAG_INVALID_COMMAND, 1);
-        sc_icounterAdd(1);
-        return;
+
+    
+    // Выполняем команду
+    if (sc_commandDecode(value, &sign, &command, &operand) == 0) {
+        ALU(command, operand);
     }
 
-    // Выполняем команду
-    ALU(command, operand);
-
     // Для всех команд, кроме переходов, увеличиваем IC
-    if (command != 0x28 && command != 0x29 && command != 0x2A) {
+    if (command != 0x28 && command != 0x29 && command != 0x2A && command != 0x2B) {
         sc_icounterAdd(1);
     }
 
@@ -568,11 +656,30 @@ void CU() {
 }
 
 void IRC(int signum) {
-    if (signum == SIGALRM && running && auto_run) {
-        CU();
+    if (signum == SIGALRM && auto_run) {
+        T++;
+        
+        int ic;
+        sc_icounterGet(&ic);
+        int row = ic / MEMORY_COLS;
+        
+        // Определяем интервал в зависимости от наличия ВСЕЙ строки в кэше
+        int interval = cache.valid[row] ? 2 : 5;
+        
+        if (T >= interval) {
+            CU();
+            T = 0;
+            
+            // При переходе на новую строку добавляем ее в кэш
+            if ((ic + 1) % MEMORY_COLS == 0) {
+                update_cache(ic);
+            }
+        }
+        
+        printCounters();
     } 
     else if (signum == SIGUSR1) {
-        // Reset
+        // Reset (остается без изменений)
         sc_memoryInit();
         sc_regInit();
         accumulator = 0;
@@ -580,6 +687,7 @@ void IRC(int signum) {
         selected = 0;
         auto_run = 0;
         running = 1;
+        T = 0;  // Сбрасываем T при сбросе
         memset(io_buffer, 0, sizeof(io_buffer));
         updateDisplay();
     }
@@ -588,15 +696,17 @@ void IRC(int signum) {
 void startTimer() {
     signal(SIGALRM, IRC);  
     struct itimerval timer;
-    timer.it_interval.tv_sec = 0;
-    timer.it_interval.tv_usec = 100000; // 0.2 секунды
+    timer.it_interval.tv_sec = 1;
+    timer.it_interval.tv_usec = 0; // 0.2 секунды
     timer.it_value = timer.it_interval;
-    setitimer(ITIMER_REAL, &timer, NULL); 
+    setitimer(ITIMER_REAL, &timer, NULL);
+    T = 0; 
 }
 
 void stopTimer() {
     struct itimerval timer = {0}; 
     setitimer(ITIMER_REAL, &timer, NULL);
+    T = 0;
 }
 
 void handleInput() {
@@ -757,11 +867,16 @@ void cache_init() {
 void update_cache(int address, int value) {
     int row = address / MEMORY_COLS;
     int col = address % MEMORY_COLS;
+    
+    // Обновляем только данные в кэше
+    sc_memoryGet(address, &cache.data[row][col]);
+    
+    // Помечаем строку как валидную только если прошли все ячейки строки
+    if (col == MEMORY_COLS - 1) {
+        cache.valid[row] = 1;
+        addAddressToHistory(row * MEMORY_COLS);
+    }
 
-    cache.data[row][col] = value;
-    cache.valid[row] = 1;
-
-    // Проверка: уже в истории?
     if (last_changed_rows[0] == row) return;
     for (int i = 1; i < CACHE_HISTORY_SIZE; i++) {
         if (last_changed_rows[i] == row) {
@@ -779,6 +894,12 @@ void update_cache(int address, int value) {
         last_changed_rows[i] = last_changed_rows[i - 1];
     }
     last_changed_rows[0] = row;
+}
+
+int isInCache(int address) {
+    int row = address / MEMORY_COLS;
+    // Проверяем, что вся строка в кэше
+    return cache.valid[row] && (cache.data[row][0] != -1);
 }
 
 
@@ -809,6 +930,7 @@ void printCache() {
 
             printf("%c%02X%02X  ", sign ? '-' : '+', opcode, operand);
         }
+        
     }
 }
 
