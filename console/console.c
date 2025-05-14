@@ -385,24 +385,45 @@ void memorySave() {
     rk_mytermsave();
     rk_mytermregime(1, 1, 1, 1, 0);
     
-    read(STDIN_FILENO, filename, 127);
-    filename[strcspn(filename, "\n")] = '\0';
-
-    sc_memorySave(filename);
-    FILE *file = fopen(filename, "ab");
-    if (file) {
-        fwrite(&accumulator, sizeof(accumulator), 1, file);
-        fclose(file);
-    } else {
-        sc_regSet(FLAG_MEMORY_ERROR, 1);
+    // Чтение имени файла
+    int len = read(STDIN_FILENO, filename, 127);
+    if (len <= 0) {
+        rk_mytermrestore();
+        mt_setcursorvisible(0);
+        return;
     }
+    filename[len-1] = '\0'; // Удаляем \n
+
+    FILE *file = fopen(filename, "wb");
+    if (!file) {
+        sc_regSet(FLAG_MEMORY_ERROR, 1);
+        rk_mytermrestore();
+        mt_setcursorvisible(0);
+        return;
+    }
+
+    // Сигнатура формата
+    uint8_t signature[] = {0xAC, 0xDC};
+    fwrite(signature, sizeof(signature), 1, file);
+
+    // Сохранение памяти (в big-endian)
+    for (int i = 0; i < MEMORY_SIZE; i++) {
+        uint16_t word = memory[i] & 0x7FFF; // Оставляем только 15 бит
+        uint8_t bytes[2] = {(word >> 8) & 0xFF, word & 0xFF};
+        fwrite(bytes, sizeof(bytes), 1, file);
+    }
+
+    // Сохранение аккумулятора
+    uint16_t acc = accumulator & 0x7FFF;
+    uint8_t acc_bytes[2] = {(acc >> 8) & 0xFF, acc & 0xFF};
+    fwrite(acc_bytes, sizeof(acc_bytes), 1, file);
+
+    fclose(file);
 
     rk_mytermrestore();
     mt_setcursorvisible(0);
-    mt_gotoXY(1, 26);
-    printf("                                        ");
     mt_gotoXY(27, 3);
-    printf("%*s", 50, " ");
+    printf("%-50s", "Файл успешно сохранен");
 }
 
 void memoryLoad() {
@@ -414,26 +435,70 @@ void memoryLoad() {
     rk_mytermsave();
     rk_mytermregime(1, 1, 1, 1, 0);
 
-    read(STDIN_FILENO, filename, 127);
-    filename[strcspn(filename, "\n")] = '\0';
-
-    sc_memoryLoad(filename);
-    FILE *file = fopen(filename, "rb");
-    if (file) {
-        if (fseek(file, -sizeof(accumulator), SEEK_END) == 0) {
-            fread(&accumulator, sizeof(accumulator), 1, file);
-        }
-        fclose(file);
-    } else {
-        sc_regSet(FLAG_MEMORY_ERROR, 1);
+    // Чтение имени файла
+    int len = read(STDIN_FILENO, filename, 127);
+    if (len <= 0) {
+        rk_mytermrestore();
+        mt_setcursorvisible(0);
+        return;
     }
+    filename[len-1] = '\0'; // Удаляем \n
+
+    FILE *file = fopen(filename, "rb");
+    if (!file) {
+        sc_regSet(FLAG_MEMORY_ERROR, 1);
+        rk_mytermrestore();
+        mt_setcursorvisible(0);
+        return;
+    }
+
+    // Проверка сигнатуры
+    uint8_t signature[2];
+    if (fread(signature, sizeof(signature), 1, file) != 1 || 
+        signature[0] != 0xAC || signature[1] != 0xDC) {
+        sc_regSet(FLAG_MEMORY_ERROR, 1);
+        fclose(file);
+        rk_mytermrestore();
+        mt_setcursorvisible(0);
+        return;
+    }
+
+    // Чтение памяти
+    for (int i = 0; i < MEMORY_SIZE; i++) {
+        uint8_t bytes[2];
+        if (fread(bytes, sizeof(bytes), 1, file) != 1) {
+            sc_regSet(FLAG_MEMORY_ERROR, 1);
+            fclose(file);
+            rk_mytermrestore();
+            mt_setcursorvisible(0);
+            return;
+        }
+        memory[i] = (bytes[0] << 8) | bytes[1];
+    }
+
+    // Чтение аккумулятора
+    uint8_t acc_bytes[2];
+    if (fread(acc_bytes, sizeof(acc_bytes), 1, file) != 1) {
+        sc_regSet(FLAG_MEMORY_ERROR, 1);
+        fclose(file);
+        rk_mytermrestore();
+        mt_setcursorvisible(0);
+        return;
+    }
+    accumulator = (acc_bytes[0] << 8) | acc_bytes[1];
+
+    fclose(file);
+
+    // Обновление интерфейса
+    cache_init();
+    sc_regSet(FLAG_MEMORY_ERROR, 0);
+    sc_icounterSet(0);
+    selected = 0;
 
     rk_mytermrestore();
     mt_setcursorvisible(0);
-    mt_gotoXY(1, 26);
-    printf("                                        ");
     mt_gotoXY(29, 3);
-    printf("%*s", 50, " ");
+    printf("%-50s", "Файл успешно загружен");
 }
 
 void updateDisplay() {
@@ -448,7 +513,7 @@ void updateDisplay() {
     in_out();
 }
 
-int ALU(int command, int operand) {
+int ALU(int command, int operand,int ic) {
     if (operand < 0 || operand >= MEMORY_SIZE) {
         sc_regSet(FLAG_MEMORY_ERROR, 1);
         return -1;
@@ -473,7 +538,7 @@ int ALU(int command, int operand) {
 
         case 0x0A://WRITE
         {
-            mt_gotoXY(27, 1);
+            mt_gotoXY(29, 1);
             printf("Введите значение для ячейки %02d: ", operand);
             fflush(stdout);
             
@@ -482,6 +547,8 @@ int ALU(int command, int operand) {
                 sc_memorySet(operand, input_val & 0x7FFF);
                 update_cache(operand, input_val);
             }
+            mt_gotoXY(29, 1);
+            printf("%*s", 50, " ");
             break;
         }
 
@@ -517,14 +584,22 @@ int ALU(int command, int operand) {
             break;
         }
         
-        case 0x1F://SUB
+        case 0x1F: // SUB
         {
-            int result = accumulator - value;
-            if (result > 0x7FFF || result < -0x7FFF) {
+            int mem_value;
+            if (sc_memoryGet(operand, &mem_value) != 0) {
+                sc_regSet(FLAG_MEMORY_ERROR, 1);
+                return -1;
+            }
+            int result = accumulator - mem_value;
+            
+            // Проверка на переполнение 14-бит
+            if (result > 0x3FFF || result < -0x3FFF) {
                 sc_regSet(FLAG_OVERFLOW, 1);
                 return -1;
             }
-            accumulator = result & 0x7FFF;
+            
+            accumulator = result & 0x7FFF; // Обрезаем до 15 бит (бит 14 - знак)
             break;
         }
         
@@ -582,12 +657,14 @@ int ALU(int command, int operand) {
             
         // Операции перехода
         case 0x28: // JUMP
-            // Устанавливаем новый счетчик команд
+            // Затем обрабатываем сам прыжок
+            if (operand < 0 || operand >= MEMORY_SIZE) {
+                sc_regSet(FLAG_MEMORY_ERROR, 1);
+                return -1;
+            }
             sc_icounterSet(operand);
-            // Обязательно обновляем selected
             selected = operand;
-            // Не увеличиваем IC здесь - JUMP перезаписывает его полностью
-            return 0;
+        return 0;
             
         case 0x29: // JNEG
             if (accumulator & 0x4000) // Проверка знака
@@ -642,7 +719,7 @@ void CU() {
     
     // Выполняем команду
     if (sc_commandDecode(value, &sign, &command, &operand) == 0) {
-        ALU(command, operand);
+        ALU(command, operand,ic);
     }
 
     // Для всех команд, кроме переходов, увеличиваем IC
@@ -654,6 +731,9 @@ void CU() {
     sc_icounterGet(&selected);
     updateDisplay();
 }
+
+
+
 
 void IRC(int signum) {
     if (signum == SIGALRM && auto_run) {
@@ -671,7 +751,7 @@ void IRC(int signum) {
             T = 0;
             
             // При переходе на новую строку добавляем ее в кэш
-            if ((ic + 1) % MEMORY_COLS == 0) {
+            if ((ic+1) % MEMORY_COLS == 0) {
                 update_cache(ic);
             }
         }
@@ -867,10 +947,8 @@ void cache_init() {
 void update_cache(int address, int value) {
     int row = address / MEMORY_COLS;
     int col = address % MEMORY_COLS;
-    
     // Обновляем только данные в кэше
     sc_memoryGet(address, &cache.data[row][col]);
-    
     // Помечаем строку как валидную только если прошли все ячейки строки
     if (col == MEMORY_COLS - 1) {
         cache.valid[row] = 1;

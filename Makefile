@@ -7,10 +7,13 @@ LIB_DIR = mySimpleComputer
 LIB_NAME = libmySimpleComputer.a
 LIB_TARGET = $(LIB_DIR)/$(LIB_NAME)
 
+# Фильтруем файлы, которые точно не должны попадать
+EXCLUDE_SRCS = %/pr01.c %/console.c %/assembler.c
+
 # Основное приложение (console)
 APP_NAME = console_app
-APP_SRCS = $(filter-out %/pr01.c, $(shell find . -type f -name "*.c" | sort -u))
-APP_OBJS = $(APP_SRCS:.c=.o)
+APP_SRCS = $(filter-out $(EXCLUDE_SRCS), $(shell find . -type f -name "*.c" | sort -u))
+APP_OBJS = ./console/console.o $(APP_SRCS:.c=.o)
 
 # Тестовая программа (pr01)
 TEST_NAME = test_program
@@ -18,7 +21,7 @@ TEST_SRCS = $(shell find . -type f -name "pr01.c" | sort -u)
 TEST_OBJS = $(TEST_SRCS:.c=.o)
 
 # Общие объектные файлы (без main-функций)
-COMMON_SRCS = $(filter-out %/console.c %/pr01.c, $(shell find . -type f -name "*.c" | sort -u))
+COMMON_SRCS = $(filter-out $(EXCLUDE_SRCS), $(shell find . -type f -name "*.c" | sort -u))
 COMMON_OBJS = $(COMMON_SRCS:.c=.o)
 
 .PHONY: all clean build run run_test help
@@ -42,8 +45,8 @@ $(TEST_NAME): $(TEST_OBJS) $(LIB_TARGET)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -rf $(OBJ_DIR)
-	rm -f $(APP_NAME) $(TEST_NAME)
+	find . -type f -name "*.o" -delete
+	rm -f $(APP_NAME) $(TEST_NAME) $(LIB_TARGET)
 
 run: $(APP_NAME)
 	./$(APP_NAME)
@@ -56,8 +59,7 @@ build: all
 help:
 	@echo "Доступные команды:"
 	@echo "  make all        - Собрать все цели (по умолчанию)"
-	@echo "  make console    - Собрать основное приложение"
-	@echo "  make test       - Собрать тестовую программу"
+	@echo "  make build      - То же, что make all"
 	@echo "  make run        - Запустить основное приложение"
 	@echo "  make run_test   - Запустить тестовую программу"
 	@echo "  make clean      - Очистить проект"
