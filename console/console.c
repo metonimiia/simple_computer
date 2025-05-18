@@ -593,18 +593,32 @@ int ALU(int command, int operand,int ic) {
         {
             int mem_value;
             if (sc_memoryGet(operand, &mem_value) != 0) {
-                //sc_regSet(FLAG_MEMORY_ERROR, 1);
                 return -1;
             }
-            int result = accumulator - mem_value;
             
-            // Проверка на переполнение 14-бит
+            // Получаем значения без знака
+            int acc_val = accumulator & 0x3FFF;
+            int mem_val = mem_value & 0x3FFF;
+            
+            // Учитываем знаки
+            if (accumulator & 0x4000) acc_val = -acc_val;
+            if (mem_value & 0x4000) mem_val = -mem_val;
+            
+            // Выполняем вычитание
+            int result = acc_val - mem_val;
+            
+            // Проверка на переполнение 15-бит (один бит под знак)
             if (result > 0x3FFF || result < -0x3FFF) {
                 sc_regSet(FLAG_OVERFLOW, 1);
                 return -1;
             }
             
-            accumulator = result & 0x7FFF; // Обрезаем до 15 бит (бит 14 - знак)
+            // Формируем результат с учетом знака
+            if (result < 0) {
+                accumulator = (1 << 14) | (-result & 0x3FFF);
+            } else {
+                accumulator = result & 0x3FFF;
+            }
             break;
         }
         
@@ -725,7 +739,17 @@ void CU() {
         return;
     }
 
-
+    // Проверяем, достигли ли конца строки
+    if ((ic + 1) % MEMORY_COLS == 0) {
+        // Добавляем всю текущую строку в кэш
+        int row = ic / MEMORY_COLS;
+        for (int j = 0; j < MEMORY_COLS; j++) {
+            int addr = row * MEMORY_COLS + j;
+            int val;
+            sc_memoryGet(addr, &val);
+            update_cache(addr, val);
+        }
+    }
     
     // Выполняем команду
     if (sc_commandDecode(value, &sign, &command, &operand) == 0) {
