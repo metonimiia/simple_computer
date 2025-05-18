@@ -396,7 +396,7 @@ void memorySave() {
 
     FILE *file = fopen(filename, "wb");
     if (!file) {
-        sc_regSet(FLAG_MEMORY_ERROR, 1);
+        sc_regSet(FLAG_MEMORY_ERROR, 0);
         rk_mytermrestore();
         mt_setcursorvisible(0);
         return;
@@ -446,7 +446,7 @@ void memoryLoad() {
 
     FILE *file = fopen(filename, "rb");
     if (!file) {
-        sc_regSet(FLAG_MEMORY_ERROR, 1);
+        sc_regSet(FLAG_MEMORY_ERROR, 0);
         rk_mytermrestore();
         mt_setcursorvisible(0);
         return;
@@ -456,7 +456,7 @@ void memoryLoad() {
     uint8_t signature[2];
     if (fread(signature, sizeof(signature), 1, file) != 1 || 
         signature[0] != 0xAC || signature[1] != 0xDC) {
-        sc_regSet(FLAG_MEMORY_ERROR, 1);
+        sc_regSet(FLAG_MEMORY_ERROR, 0);
         fclose(file);
         rk_mytermrestore();
         mt_setcursorvisible(0);
@@ -467,7 +467,7 @@ void memoryLoad() {
     for (int i = 0; i < MEMORY_SIZE; i++) {
         uint8_t bytes[2];
         if (fread(bytes, sizeof(bytes), 1, file) != 1) {
-            sc_regSet(FLAG_MEMORY_ERROR, 1);
+            //sc_regSet(FLAG_MEMORY_ERROR, 1);
             fclose(file);
             rk_mytermrestore();
             mt_setcursorvisible(0);
@@ -479,7 +479,7 @@ void memoryLoad() {
     // Чтение аккумулятора
     uint8_t acc_bytes[2];
     if (fread(acc_bytes, sizeof(acc_bytes), 1, file) != 1) {
-        sc_regSet(FLAG_MEMORY_ERROR, 1);
+       // sc_regSet(FLAG_MEMORY_ERROR, 1);
         fclose(file);
         rk_mytermrestore();
         mt_setcursorvisible(0);
@@ -552,10 +552,15 @@ int ALU(int command, int operand,int ic) {
             break;
         }
 
-        case 0x0B://READ
+         case 0x0B://READ
         {
             mt_gotoXY(27, 1);
-            printf("Ячейка %02d: %04X          ", operand, value & 0x7FFF);
+            int sign, cmd, op;
+            if (sc_commandDecode(value, &sign, &cmd, &op) == 0) {
+                printf("Ячейка %02d: %c%02X%02X          ", operand, sign ? '-' : '+', cmd, op);
+            } else {
+                printf("Ячейка %02d: ????          ", operand);
+            }
             fflush(stdout);
             break;
         }
@@ -588,7 +593,7 @@ int ALU(int command, int operand,int ic) {
         {
             int mem_value;
             if (sc_memoryGet(operand, &mem_value) != 0) {
-                sc_regSet(FLAG_MEMORY_ERROR, 1);
+                //sc_regSet(FLAG_MEMORY_ERROR, 1);
                 return -1;
             }
             int result = accumulator - mem_value;
@@ -629,7 +634,7 @@ int ALU(int command, int operand,int ic) {
                 {
                     int mem_value;
                     if (sc_memoryGet(operand, &mem_value) != 0) {
-                        sc_regSet(FLAG_MEMORY_ERROR, 1);
+                        //sc_regSet(FLAG_MEMORY_ERROR, 1);
                         return -1;
                     }
                     
@@ -644,7 +649,7 @@ int ALU(int command, int operand,int ic) {
                 {
                     int mem_value;
                     if (sc_memoryGet(operand, &mem_value) != 0) {
-                        sc_regSet(FLAG_MEMORY_ERROR, 1);
+                        //sc_regSet(FLAG_MEMORY_ERROR, 1);
                         return -1;
                     }
                     
@@ -659,7 +664,7 @@ int ALU(int command, int operand,int ic) {
         case 0x28: // JUMP
             // Затем обрабатываем сам прыжок
             if (operand < 0 || operand >= MEMORY_SIZE) {
-                sc_regSet(FLAG_MEMORY_ERROR, 1);
+                //sc_regSet(FLAG_MEMORY_ERROR, 1);
                 return -1;
             }
             sc_icounterSet(operand);
@@ -667,8 +672,13 @@ int ALU(int command, int operand,int ic) {
         return 0;
             
         case 0x29: // JNEG
-            if (accumulator & 0x4000) // Проверка знака
-                sc_icounterSet(operand);
+                        if ((accumulator & 0x7FFF) != 0 && (accumulator & 0x4000)) {
+                    // Если аккумулятор НЕ ноль И отрицательный -> переход
+                    sc_icounterSet(operand);
+                } else {
+                    // Иначе -> пропускаем переход (инкрементируем счётчик)
+                    sc_icounterAdd(1);
+                }
             break;
             
             case 0x2A: // JZ
