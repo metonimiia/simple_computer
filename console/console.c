@@ -789,7 +789,7 @@ void IRC(int signum) {
         int row = ic / MEMORY_COLS;
         
         // Проверяем наличие строки в кэше
-        int interval = cache.valid[row] ? 2 : 5;
+        int interval = cache.valid[row] ? 2 : 8;
         
         if (T >= interval) {
             CU();
