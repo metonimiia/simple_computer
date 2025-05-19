@@ -1,15 +1,3 @@
-/*
-5. Как использовать:
-Скомпилируйте транслятор:
-
-bash
-gcc assembler.c -o assembler
-Создайте бинарный файл из ассемблера:
-
-bash
-./assembler example.asm example.bin
-В вашей программе нажмите L и введите example.bin
-*/
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,7 +9,6 @@ typedef struct {
     int addr;
     char mnemonic[10];
     int operand;
-    char comment[50];
 } Instruction;
 
 int translate_asm(const char* filename, const char* outfile) {
@@ -32,24 +19,57 @@ int translate_asm(const char* filename, const char* outfile) {
     }
 
     Instruction program[MEM_SIZE] = {0};
-    int mem[MEM_SIZE] = {0};
+    unsigned short mem[MEM_SIZE] = {0};
     int line_count = 0;
 
     // Парсинг исходного кода
     char line[100];
     while (fgets(line, sizeof(line), asm_file)) {
-        if (line[0] == ';' || line[0] == '\n') continue;
+        // Удаляем комментарии и лишние пробелы
+        char* comment = strchr(line, ';');
+        if (comment) *comment = '\0';
+        
+        // Удаляем переводы строк
+        line[strcspn(line, "\n\r")] = '\0';
+        
+        // Пропускаем пустые строки
+        if (strspn(line, " \t") == strlen(line)) continue;
 
-        Instruction instr;
-        char* pos = strchr(line, ';');
-        if (pos) *pos = '\0';
-
-        if (sscanf(line, "%d %s %d", &instr.addr, instr.mnemonic, &instr.operand) < 2) {
-            if (sscanf(line, "%d = %d", &instr.addr, &instr.operand) == 2) {
+        Instruction instr = {0};
+        char* token = strtok(line, " \t");
+        
+        if (!token) continue; // Пустая строка
+        
+        // Парсим адрес
+        instr.addr = atoi(token);
+        
+        // Парсим мнемонику
+        token = strtok(NULL, " \t");
+        if (!token) {
+            printf("Ошибка: отсутствует мнемоника в строке '%s'\n", line);
+            continue;
+        }
+        strncpy(instr.mnemonic, token, sizeof(instr.mnemonic)-1);
+        
+        // Парсим операнд (если есть)
+        token = strtok(NULL, " \t");
+        if (token) {
+            if (strcmp(instr.mnemonic, "=") == 0) {
+                // Формат "[адрес] = [значение]"
                 strcpy(instr.mnemonic, "DATA");
+                instr.operand = atoi(token);
             } else {
-                continue;
+                // Обычная инструкция с операндом
+                instr.operand = atoi(token);
             }
+        } else {
+            // Инструкция без операнда
+            instr.operand = 0;
+        }
+
+        if (instr.addr < 0 || instr.addr >= MEM_SIZE) {
+            printf("Неверный адрес: %d\n", instr.addr);
+            continue;
         }
 
         program[line_count++] = instr;
@@ -58,8 +78,8 @@ int translate_asm(const char* filename, const char* outfile) {
 
     // Трансляция в машинный код
     for (int i = 0; i < line_count; i++) {
-        int opcode = 0;
-        int operand = program[i].operand;
+        unsigned short opcode = 0;
+        unsigned short operand = program[i].operand & 0x7F;  // 7 бит под операнд
 
         if (strcmp(program[i].mnemonic, "NOP") == 0) opcode = 0x00;
         else if (strcmp(program[i].mnemonic, "CPUINFO") == 0) opcode = 0x01;
@@ -76,11 +96,14 @@ int translate_asm(const char* filename, const char* outfile) {
         else if (strcmp(program[i].mnemonic, "JZ") == 0) opcode = 0x2A;
         else if (strcmp(program[i].mnemonic, "HALT") == 0) opcode = 0x2B;
         else if (strcmp(program[i].mnemonic, "DATA") == 0) {
-            mem[program[i].addr] = operand & 0x7FFF;
+            mem[program[i].addr] = program[i].operand & 0x7FFF;
+            continue;
+        } else {
+            printf("Неизвестная команда: '%s' по адресу %d\n", program[i].mnemonic, program[i].addr);
             continue;
         }
 
-        mem[program[i].addr] = (opcode << 7) | (operand & 0x7F);
+        mem[program[i].addr] = (opcode << 7) | operand;
     }
 
     // Запись в бинарный файл
@@ -90,17 +113,17 @@ int translate_asm(const char* filename, const char* outfile) {
         return -1;
     }
 
-    // Сигнатура
+    // Сигнатура формата
     fputc(0xAC, bin_file);
     fputc(0xDC, bin_file);
 
-    // Память
+    // Записываем память
     for (int i = 0; i < MEM_SIZE; i++) {
-        fputc((mem[i] >> 8) & 0xFF, bin_file);
-        fputc(mem[i] & 0xFF, bin_file);
+        fputc((mem[i] >> 8) & 0xFF, bin_file);  // Старший байт
+        fputc(mem[i] & 0xFF, bin_file);         // Младший байт
     }
 
-    // Аккумулятор (0 по умолчанию)
+    // Аккумулятор (2 нулевых байта)
     fputc(0, bin_file);
     fputc(0, bin_file);
 

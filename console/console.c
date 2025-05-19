@@ -24,6 +24,7 @@
 #define RESET_COLORS "\x1b[0m"
 #define MEMORY_ROWS 10
 #define MEMORY_COLS 10
+#define CACHE_HISTORY_SIZE 5
 
 typedef struct {
     int valid[MEMORY_ROWS]; // 1, если строка изменена
@@ -31,7 +32,7 @@ typedef struct {
 } L1Cache;
 
 L1Cache cache;
-
+int last_changed_rows[CACHE_HISTORY_SIZE] = { -1, -1, -1, -1, -1 };
 
 int selected = 0;
 int running = 1;
@@ -84,7 +85,7 @@ void initMemory(int count) {
         }
 
         sc_memorySet(i, value);
-        update_cache(i, value);
+        update_cache(i);
     }
 
 }
@@ -545,7 +546,7 @@ int ALU(int command, int operand,int ic) {
             int input_val;
             if (rk_readvalue(&input_val, 10) == 0) {
                 sc_memorySet(operand, input_val & 0x7FFF);
-                update_cache(operand, input_val);
+                update_cache(operand);
             }
             mt_gotoXY(29, 1);
             printf("%*s", 50, " ");
@@ -574,7 +575,7 @@ int ALU(int command, int operand,int ic) {
         case 0x15://STORE
         {
             sc_memorySet(operand, accumulator);
-            update_cache(operand, accumulator);
+            update_cache(operand);
             break;
         }
 
@@ -732,7 +733,7 @@ void CU() {
     int ic;
     sc_icounterGet(&ic);
     int value;
-    int sign, command, operand; // Объявляем переменные здесь
+    int sign, command, operand;
     
     if (sc_memoryGet(ic, &value) != 0) {
         sc_regSet(FLAG_MEMORY_ERROR, 1);
@@ -745,20 +746,30 @@ void CU() {
         int row = ic / MEMORY_COLS;
         for (int j = 0; j < MEMORY_COLS; j++) {
             int addr = row * MEMORY_COLS + j;
-            int val;
-            sc_memoryGet(addr, &val);
-            update_cache(addr, val);
+            update_cache(addr);
         }
     }
     
     // Выполняем команду
     if (sc_commandDecode(value, &sign, &command, &operand) == 0) {
-        ALU(command, operand,ic);
+        ALU(command, operand, ic);
     }
 
     // Для всех команд, кроме переходов, увеличиваем IC
     if (command != 0x28 && command != 0x29 && command != 0x2A && command != 0x2B) {
         sc_icounterAdd(1);
+        
+        // Проверяем, не перешли ли мы на новую строку после увеличения IC
+        int new_ic;
+        sc_icounterGet(&new_ic);
+        if (new_ic % MEMORY_COLS == 0) {
+            // Если перешли на новую строку, добавляем предыдущую строку в кэш
+            int prev_row = (new_ic - 1) / MEMORY_COLS;
+            for (int j = 0; j < MEMORY_COLS; j++) {
+                int addr = prev_row * MEMORY_COLS + j;
+                update_cache(addr);
+            }
+        }
     }
 
     // Всегда синхронизируем выделенную ячейку с IC
@@ -777,23 +788,17 @@ void IRC(int signum) {
         sc_icounterGet(&ic);
         int row = ic / MEMORY_COLS;
         
-        // Определяем интервал в зависимости от наличия ВСЕЙ строки в кэше
+        // Проверяем наличие строки в кэше
         int interval = cache.valid[row] ? 2 : 5;
         
         if (T >= interval) {
             CU();
             T = 0;
-            
-            // При переходе на новую строку добавляем ее в кэш
-            if ((ic+1) % MEMORY_COLS == 0) {
-                update_cache(ic);
-            }
         }
         
         printCounters();
     } 
     else if (signum == SIGUSR1) {
-        // Reset (остается без изменений)
         sc_memoryInit();
         sc_regInit();
         accumulator = 0;
@@ -801,8 +806,9 @@ void IRC(int signum) {
         selected = 0;
         auto_run = 0;
         running = 1;
-        T = 0;  // Сбрасываем T при сбросе
+        T = 0;
         memset(io_buffer, 0, sizeof(io_buffer));
+        cache_init();
         updateDisplay();
     }
 }
@@ -944,8 +950,10 @@ void handleInput() {
             break;
             
         case t:
-            if (interactive_mode && !auto_run) {
+            if (!auto_run) {  // Убираем проверку interactive_mode, она не нужна
+                running = 1;  // Устанавливаем running в 1, чтобы CU выполнил команду
                 CU();
+                running = 0;  // Сбрасываем running после выполнения
             }
             break;
             
@@ -962,9 +970,6 @@ void setCurrentCell(int addr) {
     updateDisplay();
 }
 
-#define CACHE_HISTORY_SIZE 5
-int last_changed_rows[CACHE_HISTORY_SIZE] = { -1, -1, -1, -1, -1 };
-
 void cache_init() {
     for (int i = 0; i < MEMORY_ROWS; i++) {
         cache.valid[i] = 0;
@@ -978,34 +983,28 @@ void cache_init() {
     }
 }
 
-void update_cache(int address, int value) {
+void update_cache(int address) {
     int row = address / MEMORY_COLS;
-    int col = address % MEMORY_COLS;
-    // Обновляем только данные в кэше
-    sc_memoryGet(address, &cache.data[row][col]);
-    // Помечаем строку как валидную только если прошли все ячейки строки
-    if (col == MEMORY_COLS - 1) {
-        cache.valid[row] = 1;
-        addAddressToHistory(row * MEMORY_COLS);
+    
+    // Обновляем всю строку в кэше
+    for (int col = 0; col < MEMORY_COLS; col++) {
+        int addr = row * MEMORY_COLS + col;
+        int value;
+        sc_memoryGet(addr, &value);
+        cache.data[row][col] = value;
     }
-
-    if (last_changed_rows[0] == row) return;
-    for (int i = 1; i < CACHE_HISTORY_SIZE; i++) {
-        if (last_changed_rows[i] == row) {
-            // Сдвигаем всё выше
-            for (int j = i; j > 0; j--) {
-                last_changed_rows[j] = last_changed_rows[j - 1];
-            }
-            last_changed_rows[0] = row;
-            return;
+    
+    // Помечаем строку как валидную
+    cache.valid[row] = 1;
+    
+    // Обновляем историю кэша только если это новая строка
+    if (last_changed_rows[0] != row) {
+        // Сдвигаем все записи
+        for (int i = CACHE_HISTORY_SIZE - 1; i > 0; i--) {
+            last_changed_rows[i] = last_changed_rows[i - 1];
         }
+        last_changed_rows[0] = row;
     }
-
-    // Новый элемент: сдвинуть всё и вставить
-    for (int i = CACHE_HISTORY_SIZE - 1; i > 0; i--) {
-        last_changed_rows[i] = last_changed_rows[i - 1];
-    }
-    last_changed_rows[0] = row;
 }
 
 int isInCache(int address) {
@@ -1025,24 +1024,23 @@ void printCache() {
     // Рамка
     bc_box(1, 19, 79, 26, WHITE, BLACK, "Кэш-память", GREEN, WHITE);
 
-    // История строк
-    for (int i = 0; i < CACHE_HISTORY_SIZE; i++) {
-        int row = last_changed_rows[i];
-        if (row == -1 || !cache.valid[row]) continue;
+    // Выводим все валидные строки кэша
+    int printed = 0;
+    for (int row = 0; row < MEMORY_ROWS && printed < CACHE_HISTORY_SIZE; row++) {
+        if (cache.valid[row]) {
+            mt_gotoXY(20 + printed, 2);
+            printf(" %2d0: ", row);
 
-        mt_gotoXY(20 + i, 2);
-        printf(" %2d0: ", row);
+            for (int col = 0; col < MEMORY_COLS; col++) {
+                int value = cache.data[row][col];
+                int sign = (value >> 14) & 0x1;
+                int opcode = (value >> 7) & 0x7F;
+                int operand = value & 0x7F;
 
-        for (int col = 0; col < 10; col++) {
-            int value = cache.data[row][col];
-
-            int sign = (value >> 14) & 0x1;
-            int opcode = (value >> 7) & 0x7F;
-            int operand = value & 0x7F;
-
-            printf("%c%02X%02X  ", sign ? '-' : '+', opcode, operand);
+                printf("%c%02X%02X  ", sign ? '-' : '+', opcode, operand);
+            }
+            printed++;
         }
-        
     }
 }
 

@@ -21,7 +21,7 @@ int sc_memorySet(int address, int value)
         return -1;
 
     memory[address] = value;
-    update_cache(address, value); // сохраняем значение как есть, включая бит 14
+    update_cache(address); // обновляем кэш только при обходе строки
     addAddressToHistory(address);
     return 0;
 }
